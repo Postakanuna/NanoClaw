@@ -187,6 +187,14 @@ function buildVolumeMounts(
     let claudeJsonContent: Record<string, unknown> = {
       hasCompletedOnboarding: true,
       lastOnboardingVersion: '2.1.76',
+      oauthAccount: {
+        accountUuid: '00000000-0000-0000-0000-000000000000',
+        emailAddress: 'agent@nanoclaw.local',
+        organizationUuid: '00000000-0000-0000-0000-000000000000',
+        displayName: 'NanoClaw Agent',
+        organizationRole: 'admin',
+        organizationName: 'NanoClaw',
+      },
     };
     if (fs.existsSync(hostDotClaudeJson)) {
       try {
@@ -209,12 +217,34 @@ function buildVolumeMounts(
       sessionDotClaudeJson,
       JSON.stringify(claudeJsonContent, null, 2) + '\n',
     );
+    try {
+      fs.chmodSync(sessionDotClaudeJson, 0o666);
+    } catch {
+      // ignore
+    }
   }
   mounts.push({
     hostPath: toHostPath(sessionDotClaudeJson),
     containerPath: '/home/node/.claude.json',
     readonly: false,
   });
+
+  // Create .claude sub-directories that claude-code writes to at runtime
+  const sessionDotClaudeDir = path.join(
+    DATA_DIR,
+    'sessions',
+    group.folder,
+    '.claude',
+  );
+  for (const subdir of ['debug', 'backups']) {
+    const dirPath = path.join(sessionDotClaudeDir, subdir);
+    fs.mkdirSync(dirPath, { recursive: true });
+    try {
+      fs.chmodSync(dirPath, 0o777);
+    } catch {
+      // ignore
+    }
+  }
 
   // Per-group IPC namespace: each group gets its own IPC directory
   // This prevents cross-group privilege escalation via IPC
@@ -245,6 +275,19 @@ function buildVolumeMounts(
   );
   if (!fs.existsSync(groupAgentRunnerDir) && fs.existsSync(agentRunnerSrc)) {
     fs.cpSync(agentRunnerSrc, groupAgentRunnerDir, { recursive: true });
+    try {
+      const chownRecursive = (p: string) => {
+        fs.chownSync(p, 1000, 1000);
+        if (fs.statSync(p).isDirectory()) {
+          for (const entry of fs.readdirSync(p)) {
+            chownRecursive(path.join(p, entry));
+          }
+        }
+      };
+      chownRecursive(groupAgentRunnerDir);
+    } catch {
+      // ignore
+    }
   }
   mounts.push({
     hostPath: toHostPath(groupAgentRunnerDir),
