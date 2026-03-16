@@ -252,6 +252,19 @@ function buildVolumeMounts(
   fs.mkdirSync(path.join(groupIpcDir, 'messages'), { recursive: true });
   fs.mkdirSync(path.join(groupIpcDir, 'tasks'), { recursive: true });
   fs.mkdirSync(path.join(groupIpcDir, 'input'), { recursive: true });
+  try {
+    const chownRecursive = (p: string) => {
+      fs.chownSync(p, 1000, 1000);
+      if (fs.statSync(p).isDirectory()) {
+        for (const entry of fs.readdirSync(p)) {
+          chownRecursive(path.join(p, entry));
+        }
+      }
+    };
+    chownRecursive(groupIpcDir);
+  } catch {
+    // ignore
+  }
   mounts.push({
     hostPath: toHostPath(groupIpcDir),
     containerPath: '/workspace/ipc',
@@ -303,6 +316,23 @@ function buildVolumeMounts(
       isMain,
     );
     mounts.push(...validatedMounts);
+  }
+
+  // Extra mounts from NANOCLAW_EXTRA_MOUNTS env var
+  // Format: "hostpath:containerpath:ro,hostpath2:containerpath2:rw"
+  const extraMountsEnv = process.env.NANOCLAW_EXTRA_MOUNTS;
+  if (extraMountsEnv) {
+    for (const entry of extraMountsEnv.split(',')) {
+      const parts = entry.trim().split(':');
+      if (parts.length < 2) continue;
+      const hostPath = parts[0];
+      const containerPath = parts[1];
+      const mode = parts[2]?.toLowerCase();
+      const readonly = mode === 'ro';
+      if (hostPath && containerPath) {
+        mounts.push({ hostPath, containerPath, readonly });
+      }
+    }
   }
 
   return mounts;
