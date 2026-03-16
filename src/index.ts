@@ -4,6 +4,7 @@ import path from 'path';
 import {
   ASSISTANT_NAME,
   CREDENTIAL_PROXY_PORT,
+  DATA_DIR,
   IDLE_TIMEOUT,
   POLL_INTERVAL,
   TIMEZONE,
@@ -27,6 +28,8 @@ import {
   PROXY_BIND_HOST,
 } from './container-runtime.js';
 import {
+  deleteMessagesByJid,
+  deleteSessionByFolder,
   getAllChats,
   getAllRegisteredGroups,
   getAllSessions,
@@ -88,6 +91,19 @@ function loadState(): void {
     { groupCount: Object.keys(registeredGroups).length },
     'State loaded',
   );
+
+  // Clear stale sessions and messages for groups whose session directory no longer exists
+  for (const [jid, group] of Object.entries(registeredGroups)) {
+    const sessionDir = path.join(DATA_DIR, 'sessions', group.folder);
+    if (!fs.existsSync(sessionDir)) {
+      deleteSessionByFolder(group.folder);
+      deleteMessagesByJid(jid);
+      logger.info(
+        { jid, folder: group.folder },
+        'Cleared stale session and messages (session dir missing)',
+      );
+    }
+  }
 }
 
 function saveState(): void {
@@ -172,9 +188,11 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   // For non-main groups, check if trigger is required and present
   if (!isMainGroup && group.requiresTrigger !== false) {
     const allowlistCfg = loadSenderAllowlist();
+    const escapedTrigger = group.trigger.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const groupTriggerPattern = new RegExp(`(^|\\s)${escapedTrigger}(\\s|$)`, 'i');
     const hasTrigger = missedMessages.some(
       (m) =>
-        TRIGGER_PATTERN.test(m.content.trim()) &&
+        groupTriggerPattern.test(m.content.trim()) &&
         (m.is_from_me || isTriggerAllowed(chatJid, m.sender, allowlistCfg)),
     );
     if (!hasTrigger) return true;
@@ -400,9 +418,11 @@ async function startMessageLoop(): Promise<void> {
           // context when a trigger eventually arrives.
           if (needsTrigger) {
             const allowlistCfg = loadSenderAllowlist();
+            const escapedTrigger = group.trigger.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const groupTriggerPattern = new RegExp(`(^|\\s)${escapedTrigger}(\\s|$)`, 'i');
             const hasTrigger = groupMessages.some(
               (m) =>
-                TRIGGER_PATTERN.test(m.content.trim()) &&
+                groupTriggerPattern.test(m.content.trim()) &&
                 (m.is_from_me ||
                   isTriggerAllowed(chatJid, m.sender, allowlistCfg)),
             );
@@ -574,6 +594,8 @@ async function main(): Promise<void> {
       isGroup?: boolean,
     ) => storeChatMetadata(chatJid, timestamp, name, channel, isGroup),
     registeredGroups: () => registeredGroups,
+    onRegisterGroup: (jid: string, group: RegisteredGroup) =>
+      registerGroup(jid, group),
   };
 
   // Create and connect all registered channels.
