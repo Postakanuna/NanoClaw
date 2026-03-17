@@ -218,6 +218,12 @@ function buildContainerArgs(
 ): string[] {
   const args: string[] = ['run', '-i', '--rm', '--name', containerName];
 
+  // On Linux, host.docker.internal doesn't resolve by default.
+  // Add it so MCP servers (Ollama, llama.cpp, etc.) can reach host services.
+  if (process.platform === 'linux') {
+    args.push('--add-host=host.docker.internal:host-gateway');
+  }
+
   // Pass host timezone so container's local time matches the user's
   args.push('-e', `TZ=${TIMEZONE}`);
 
@@ -382,7 +388,13 @@ export async function runContainerAgent(
       const chunk = data.toString();
       const lines = chunk.trim().split('\n');
       for (const line of lines) {
-        if (line) logger.debug({ container: group.folder }, line);
+        if (!line) continue;
+        // Surface llama.cpp MCP activity at info level for visibility
+        if (line.includes('[LLAMACPP]')) {
+          logger.info({ container: group.folder }, line);
+        } else {
+          logger.debug({ container: group.folder }, line);
+        }
       }
       // Don't reset timeout on stderr — SDK writes debug logs continuously.
       // Timeout only resets on actual output (OUTPUT_MARKER in stdout).
