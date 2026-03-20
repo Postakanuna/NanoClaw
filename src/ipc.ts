@@ -1,3 +1,4 @@
+import { execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 
@@ -5,13 +6,35 @@ import { CronExpressionParser } from 'cron-parser';
 
 import { DATA_DIR, IPC_POLL_INTERVAL, TIMEZONE } from './config.js';
 import { AvailableGroup } from './container-runner.js';
-import { createTask, deleteTask, getTaskById, updateTask } from './db.js';
+import {
+  createTask,
+  deleteTask,
+  getTaskById,
+  storeMessageDirect,
+  updateTask,
+} from './db.js';
 import { isValidGroupFolder } from './group-folder.js';
 import { logger } from './logger.js';
 import { RegisteredGroup } from './types.js';
 
+const KB_QUERY_SCRIPT = path.join(
+  process.env.HOME || '/Users/jialingwu',
+  'nanoclaw/store/knowledge-base/query.py',
+);
+const KB_VENV_PYTHON = path.join(
+  process.env.HOME || '/Users/jialingwu',
+  'nanoclaw/store/knowledge-base/.venv/bin/python3',
+);
+
 export interface IpcDeps {
-  sendMessage: (jid: string, text: string) => Promise<void>;
+  sendMessage: (
+    jid: string,
+    text: string,
+    sender?: string,
+    messageThreadId?: number,
+    parseMode?: string,
+    replyMarkup?: unknown,
+  ) => Promise<void>;
   registeredGroups: () => Record<string, RegisteredGroup>;
   registerGroup: (jid: string, group: RegisteredGroup) => void;
   syncGroups: (force: boolean) => Promise<void>;
@@ -76,16 +99,65 @@ export function startIpcWatcher(deps: IpcDeps): void {
               const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
               if (data.type === 'message' && data.chatJid && data.text) {
                 // Authorization: verify this group can send to this chatJid
+                // - isMain (shinobu) can send anywhere
+                // - Any agent can send to its own group
+                // - Any agent can send to the main group (shinobu)
                 const targetGroup = registeredGroups[data.chatJid];
+                const targetIsMain = targetGroup?.isMain === true;
                 if (
                   isMain ||
-                  (targetGroup && targetGroup.folder === sourceGroup)
+                  (targetGroup && targetGroup.folder === sourceGroup) ||
+                  targetIsMain
                 ) {
-                  await deps.sendMessage(data.chatJid, data.text);
-                  logger.info(
-                    { chatJid: data.chatJid, sourceGroup },
-                    'IPC message sent',
-                  );
+                  const threadId =
+                    data.message_thread_id ??
+                    data.extra?.message_thread_id ??
+                    undefined;
+                  const resolvedThreadId =
+                    threadId != null ? Number(threadId) : undefined;
+                  const isSelfTarget =
+                    targetGroup && targetGroup.folder === sourceGroup;
+
+                  // Always store to DB so the target agent's message loop can pick it up
+                  // (Telegram bot-to-bot messages are invisible due to privacy settings)
+                  if (targetGroup) {
+                    storeMessageDirect({
+                      id: `ipc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                      chat_jid: data.chatJid,
+                      sender: data.sender || sourceGroup,
+                      sender_name: data.sender || sourceGroup,
+                      content: data.text,
+                      timestamp: new Date().toISOString(),
+                      is_from_me: false,
+                      is_bot_message: false,
+                    });
+                    logger.info(
+                      { chatJid: data.chatJid, sourceGroup },
+                      'IPC message stored to DB',
+                    );
+                  }
+
+                  // Always send via Telegram so users can see the message
+                  // (self-target IPC messages come from scheduled tasks / proactive actions)
+                  {
+                    const replyMarkup = data.extra?.reply_markup ?? data.reply_markup;
+                    await deps.sendMessage(
+                      data.chatJid,
+                      data.text,
+                      data.sender,
+                      resolvedThreadId,
+                      'MarkdownV2',
+                      replyMarkup,
+                    );
+                    logger.info(
+                      {
+                        chatJid: data.chatJid,
+                        sourceGroup,
+                        threadId: resolvedThreadId,
+                      },
+                      'IPC message sent to Telegram',
+                    );
+                  }
                 } else {
                   logger.warn(
                     { chatJid: data.chatJid, sourceGroup },
@@ -112,6 +184,64 @@ export function startIpcWatcher(deps: IpcDeps): void {
         logger.error(
           { err, sourceGroup },
           'Error reading IPC messages directory',
+        );
+      }
+
+      // Process knowledge-base queries from this group's IPC directory
+      const kbDir = path.join(ipcBaseDir, sourceGroup, 'kb-queries');
+      try {
+        if (fs.existsSync(kbDir)) {
+          const kbFiles = fs
+            .readdirSync(kbDir)
+            .filter((f) => f.endsWith('.json'));
+          for (const file of kbFiles) {
+            const filePath = path.join(kbDir, file);
+            const resultPath = filePath.replace('.json', '.result');
+            try {
+              const data = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+              if (data.query) {
+                const args = [KB_QUERY_SCRIPT, '--q', data.query];
+                if (data.args) {
+                  // Parse extra args like "--top-k 5 --no-llm"
+                  args.push(...data.args.split(/\s+/).filter(Boolean));
+                }
+                logger.info(
+                  { query: data.query, sourceGroup },
+                  'Executing knowledge base query',
+                );
+                try {
+                  const result = execSync(
+                    [KB_VENV_PYTHON, ...args]
+                      .map((a) => `'${a.replace(/'/g, "'\\''")}'`)
+                      .join(' '),
+                    { encoding: 'utf-8', timeout: 120000 },
+                  );
+                  fs.writeFileSync(resultPath, result);
+                } catch (execErr: any) {
+                  const errMsg =
+                    execErr.stderr || execErr.message || String(execErr);
+                  fs.writeFileSync(resultPath, `[ERROR] ${errMsg}`);
+                  logger.error({ err: errMsg, sourceGroup }, 'KB query failed');
+                }
+              }
+              fs.unlinkSync(filePath);
+            } catch (err) {
+              logger.error(
+                { file, sourceGroup, err },
+                'Error processing KB query',
+              );
+              try {
+                fs.unlinkSync(filePath);
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+        }
+      } catch (err) {
+        logger.error(
+          { err, sourceGroup },
+          'Error reading KB queries directory',
         );
       }
 
