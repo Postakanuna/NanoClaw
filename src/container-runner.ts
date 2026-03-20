@@ -238,6 +238,24 @@ function buildContainerArgs(
     args.push('-e', 'CLAUDE_CODE_OAUTH_TOKEN=placeholder');
   }
 
+  // Pass Tailscale connection details if configured
+  if (process.env.TAILSCALE_API_KEY) {
+    args.push('-e', `TAILSCALE_API_KEY=${process.env.TAILSCALE_API_KEY}`);
+  }
+  if (process.env.TAILSCALE_CLIENT_ID) {
+    args.push('-e', `TAILSCALE_CLIENT_ID=${process.env.TAILSCALE_CLIENT_ID}`);
+  }
+  if (process.env.TAILSCALE_CLIENT_SECRET) {
+    args.push(
+      '-e',
+      `TAILSCALE_CLIENT_SECRET=${process.env.TAILSCALE_CLIENT_SECRET}`,
+    );
+  }
+  if (process.env.TAILSCALE_TAILNET) {
+    args.push('-e', `TAILSCALE_TAILNET=${process.env.TAILSCALE_TAILNET}`);
+  }
+
+
   // Runtime-specific args for host gateway resolution
   args.push(...hostGatewayArgs());
 
