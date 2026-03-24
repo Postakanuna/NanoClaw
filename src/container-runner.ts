@@ -723,14 +723,18 @@ export async function runDevAgent(
   };
 
   return new Promise((resolve) => {
-    // Run claude in non-interactive print mode: `claude -p "<prompt>"`
-    const proc = spawn(claudeBin, ['--print', input.prompt], {
-      stdio: ['ignore', 'pipe', 'pipe'],
+    // Run claude in non-interactive print mode, feeding the prompt via stdin.
+    // Using stdin avoids shell escaping issues and supports arbitrarily large prompts.
+    const proc = spawn(claudeBin, ['--print'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
       env: childEnv,
       cwd: groupDir,
     });
 
     onProcess(proc, devName);
+
+    proc.stdin.write(input.prompt);
+    proc.stdin.end();
 
     let stdout = '';
     let stderr = '';
