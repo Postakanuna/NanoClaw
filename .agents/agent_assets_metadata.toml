@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "57lMWXw1aXmFWNYCaz-b8"
+uri = "file://ОПИСАНИЕ_ПРОЕКТА.md"
+type = "text"
+title = "NanoClaw — Описание проекта"
