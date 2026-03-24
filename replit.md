@@ -68,7 +68,17 @@ For production (your own server with Docker):
 
 ## Channel System
 
-Channels (WhatsApp, Telegram, Slack, Discord, Gmail) are installed as Claude Code skills (e.g. `/add-whatsapp`, `/add-telegram`). They self-register at startup via `src/channels/index.ts`.
+Channels (WhatsApp, Telegram, Slack, Discord, Gmail) self-register at startup via `src/channels/index.ts`.
+
+### Active Channels
+
+| Channel | Status | Bot / Account | Notes |
+|---------|--------|---------------|-------|
+| Telegram | **Active** | @MASsys_bot | Main chat `tg:5364436559` registered; no trigger required |
+
+### Adding More Channels
+
+Additional channel skills are in `.claude/skills/` (e.g. `add-slack`, `add-discord`). Each skill merges in the channel code and guides through setup.
 
 ## Deployment
 
