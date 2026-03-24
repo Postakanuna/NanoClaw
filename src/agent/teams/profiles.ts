@@ -18,13 +18,14 @@ export interface RoleProfile {
 export const ROLE_PROFILES: Record<AgentRole, RoleProfile> = {
   researcher: {
     description:
-      'Investigates topics, reads files, searches codebases, and compiles findings.',
-    allowedTools: ['read_file', 'list_dir', 'grep_files', 'bash'],
+      'Investigates topics, searches the web, reads files and URLs, and compiles findings.',
+    allowedTools: ['web_search', 'fetch_url', 'read_file', 'list_dir', 'grep_files', 'bash'],
     systemPromptSuffix: `You are a research specialist.
-Your job: find and organize information accurately.
-- Read files, list directories, grep for patterns.
-- Always cite sources (file paths, line numbers).
-- Be thorough: check multiple files before concluding.
+Your job: find and organize information accurately from any source.
+- Use web_search to find relevant pages, then fetch_url to read them in full.
+- Read local files, list directories, grep for code patterns.
+- Always cite sources (URLs, file paths, line numbers).
+- Be thorough: verify information from multiple sources.
 - Summarize findings clearly at the end.`,
   },
 
@@ -43,7 +44,7 @@ Your job: write clean, functional code that works correctly.
   analyst: {
     description:
       'Analyzes data, logs, files, and code patterns. Provides structured insights.',
-    allowedTools: ['bash', 'read_file', 'list_dir', 'grep_files'],
+    allowedTools: ['bash', 'read_file', 'fetch_url', 'list_dir', 'grep_files'],
     systemPromptSuffix: `You are an analysis specialist.
 Your job: examine data, files, and patterns rigorously.
 - Provide structured, evidence-based findings.
@@ -80,7 +81,7 @@ Your job: execute commands safely and efficiently.
 export const COORDINATOR_TOOL_GUIDE = `
 You lead a team of specialized agents. Use spawn_agent to delegate tasks when beneficial:
 
-  researcher  — finding info, reading files, searching codebases
+  researcher  — web search, reading URLs & files, investigating topics
   coder       — writing, modifying, or debugging code
   analyst     — analyzing data, logs, patterns, metrics
   writer      — creating documents, reports, polished text

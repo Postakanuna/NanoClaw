@@ -5,6 +5,7 @@
 import { Tool, ToolDef } from '../types.js';
 import { bashTool } from './bash.js';
 import { readFileTool, writeFileTool, listDirTool, grepFilesTool } from './files.js';
+import { webSearchTool, fetchUrlTool } from './web.js';
 
 const registry = new Map<string, Tool>();
 
@@ -18,6 +19,8 @@ register(readFileTool);
 register(writeFileTool);
 register(listDirTool);
 register(grepFilesTool);
+register(webSearchTool);
+register(fetchUrlTool);
 
 export function getToolByName(name: string): Tool | undefined {
   return registry.get(name);
