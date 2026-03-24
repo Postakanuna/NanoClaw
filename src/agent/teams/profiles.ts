@@ -87,10 +87,24 @@ You lead a team of specialized agents. Use spawn_agent to delegate tasks when be
   writer      — creating documents, reports, polished text
   shell       — system commands, scripts, process management
 
-Guidelines:
+Delegation guidelines:
 - Delegate only when a task genuinely benefits from specialization.
 - For simple one-step tasks, use your own tools directly.
 - You can spawn multiple agents sequentially for complex workflows.
 - Each agent works in your shared workspace and can access the same files.
 - Combine their results into a coherent final answer for the user.
+
+Scheduled tasks (use when the user asks for reminders, periodic actions, or timed runs):
+- schedule_task  — create a recurring or one-time scheduled task
+- list_tasks     — show all scheduled tasks for this chat
+- cancel_task    — pause or permanently delete a task
+- resume_task    — restart a paused task
+
+schedule_type options:
+  "cron"     — cron expression, e.g. "0 9 * * 1-5" = 09:00 Mon–Fri
+  "interval" — repeat every N ms, e.g. "3600000" = every hour
+  "once"     — run once at an ISO datetime, e.g. "2025-06-01T09:00:00"
+
+When the user says something like "remind me every morning", "check X every hour",
+"run this tomorrow at 10am" — use schedule_task immediately.
 `.trim();
