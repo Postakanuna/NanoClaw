@@ -643,14 +643,154 @@ export async function runContainerAgent(
 }
 
 /**
+ * GLM-5 agent runner (dev mode).
+ *
+ * Calls the GLM-5 OpenAI-compatible API directly and returns the response as a
+ * ContainerOutput. Configured via GLM5_API_KEY (secret), GLM5_BASE_URL, and
+ * GLM5_MODEL environment variables.
+ *
+ * Because there is no child process, a minimal EventEmitter is passed to
+ * onProcess so the queue can track the "invocation" lifecycle correctly.
+ */
+async function runGlm5Agent(
+  group: RegisteredGroup,
+  input: ContainerInput,
+  onProcess: (proc: ChildProcess, containerName: string) => void,
+  onOutput?: (output: ContainerOutput) => Promise<void>,
+): Promise<ContainerOutput> {
+  const { EventEmitter } = await import('events');
+  const { request: httpsRequest } = await import('https');
+
+  const devName = `glm5-${group.folder}-${Date.now()}`;
+
+  // Pass a minimal fake process so the queue can track this invocation
+  const fakeProc = new EventEmitter() as unknown as ChildProcess;
+  onProcess(fakeProc, devName);
+
+  const apiKey = process.env.GLM5_API_KEY || '';
+  const baseUrl = process.env.GLM5_BASE_URL || 'https://api.us-west-2.modal.direct/v1';
+  const model = process.env.GLM5_MODEL || 'zai-org/GLM-5-FP8';
+
+  const url = new URL(`${baseUrl}/chat/completions`);
+
+  logger.info(
+    { group: group.name, model, host: url.hostname },
+    'DEV MODE: calling GLM-5 API',
+  );
+
+  const body = JSON.stringify({
+    model,
+    messages: [{ role: 'user', content: input.prompt }],
+    max_tokens: 2000,
+  });
+
+  return new Promise((resolve) => {
+    const req = httpsRequest(
+      {
+        hostname: url.hostname,
+        port: url.port || 443,
+        path: url.pathname,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+          'Content-Length': Buffer.byteLength(body),
+        },
+      },
+      async (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', async () => {
+          const raw = Buffer.concat(chunks).toString('utf-8');
+
+          if (res.statusCode && res.statusCode >= 400) {
+            logger.error(
+              { group: group.name, status: res.statusCode, body: raw },
+              'GLM-5 API error response',
+            );
+            const errOutput: ContainerOutput = {
+              status: 'error',
+              result: null,
+              error: `GLM-5 API returned HTTP ${res.statusCode}: ${raw.slice(0, 300)}`,
+            };
+            if (onOutput) await onOutput(errOutput);
+            resolve(errOutput);
+            return;
+          }
+
+          try {
+            const json = JSON.parse(raw) as {
+              choices?: Array<{
+                message?: { content?: string | null; reasoning_content?: string | null };
+              }>;
+            };
+            const msg = json.choices?.[0]?.message;
+            // GLM-5 is a reasoning model: final answer is in `content`,
+            // chain-of-thought is in `reasoning_content`. Use whichever is available.
+            const text = (msg?.content?.trim() || msg?.reasoning_content?.trim()) ?? null;
+
+            logger.info(
+              { group: group.name, resultLength: text?.length ?? 0 },
+              'DEV MODE: GLM-5 response received',
+            );
+
+            const successOutput: ContainerOutput = { status: 'success', result: text };
+            if (onOutput) await onOutput(successOutput);
+            resolve(successOutput);
+          } catch (err) {
+            logger.error({ group: group.name, raw, err }, 'Failed to parse GLM-5 response');
+            const errOutput: ContainerOutput = {
+              status: 'error',
+              result: null,
+              error: `Failed to parse GLM-5 response: ${err instanceof Error ? err.message : String(err)}`,
+            };
+            if (onOutput) await onOutput(errOutput);
+            resolve(errOutput);
+          }
+        });
+      },
+    );
+
+    req.on('error', async (err) => {
+      logger.error({ group: group.name, err }, 'GLM-5 API request error');
+      const errOutput: ContainerOutput = {
+        status: 'error',
+        result: null,
+        error: `GLM-5 API request error: ${err.message}`,
+      };
+      if (onOutput) await onOutput(errOutput);
+      resolve(errOutput);
+    });
+
+    // GLM-5 is a reasoning model and can take several minutes.
+    // Use CONTAINER_TIMEOUT as the upper bound.
+    req.setTimeout(CONTAINER_TIMEOUT, () => {
+      req.destroy();
+      logger.error({ group: group.name }, 'GLM-5 API request timed out');
+      const errOutput: ContainerOutput = {
+        status: 'error',
+        result: null,
+        error: `GLM-5 API request timed out after ${CONTAINER_TIMEOUT}ms`,
+      };
+      void (onOutput ? onOutput(errOutput) : Promise.resolve()).then(() =>
+        resolve(errOutput),
+      );
+    });
+
+    req.write(body);
+    req.end();
+  });
+}
+
+/**
  * DEV MODE agent runner.
  *
- * Invokes `claude` CLI directly in the host process instead of inside a Docker
- * container. No filesystem isolation is applied — all paths are host paths.
- * If `claude` is not installed, returns a stub response explaining the situation.
+ * Priority order:
+ *  1. GLM-5 API — if GLM5_API_KEY is set, use it (no local CLI needed)
+ *  2. claude CLI — if installed on the host
+ *  3. Stub response — explains what to configure to enable real responses
  *
- * This function intentionally mirrors the signature of `runContainerAgent` so
- * callers can swap between them with a single conditional.
+ * No filesystem isolation is applied. Never use in production.
  */
 export async function runDevAgent(
   group: RegisteredGroup,
@@ -665,10 +805,15 @@ export async function runDevAgent(
 
   logger.info(
     { group: group.name, devName, isMain: input.isMain },
-    'DEV MODE: spawning agent directly (no container)',
+    'DEV MODE: routing agent invocation',
   );
 
-  // Check whether the claude CLI is available
+  // 1. GLM-5 API takes priority when the key is configured
+  if (process.env.GLM5_API_KEY) {
+    return runGlm5Agent(group, input, onProcess, onOutput);
+  }
+
+  // 2. Fall back to local claude CLI
   let claudeBin: string;
   try {
     const { execSync: es } = await import('child_process');
@@ -680,25 +825,21 @@ export async function runDevAgent(
   }
 
   if (!claudeBin) {
+    // 3. Neither configured — return a helpful stub
     const stubMsg =
-      '[DEV MODE] claude CLI not found on host. ' +
-      'Install Claude Code (https://claude.ai/download) and add ANTHROPIC_API_KEY or ' +
-      'CLAUDE_CODE_OAUTH_TOKEN to .env to enable agent responses. ' +
+      '[DEV MODE] No AI backend configured. To enable responses:\n' +
+      '  Option A (GLM-5): GLM5_API_KEY is already set as a Replit secret.\n' +
+      '  Option B (Claude): install Claude Code CLI and add ANTHROPIC_API_KEY to .env.\n' +
       'The NanoClaw service itself is running normally — channels, routing and DB all work.';
 
-    logger.warn({ group: group.name }, 'DEV MODE: claude CLI not found, returning stub');
+    logger.warn({ group: group.name }, 'DEV MODE: no AI backend found, returning stub');
 
     const stubOutput: ContainerOutput = { status: 'success', result: stubMsg };
-
-    if (onOutput) {
-      await onOutput(stubOutput);
-    }
-
+    if (onOutput) await onOutput(stubOutput);
     return stubOutput;
   }
 
   // Build environment for the direct claude invocation.
-  // Credentials are passed directly (no credential proxy needed in dev mode).
   const secrets = (await import('./env.js')).readEnvFile([
     'ANTHROPIC_API_KEY',
     'CLAUDE_CODE_OAUTH_TOKEN',
@@ -775,10 +916,7 @@ export async function runDevAgent(
         'DEV MODE: claude CLI completed',
       );
 
-      const successOutput: ContainerOutput = {
-        status: 'success',
-        result,
-      };
+      const successOutput: ContainerOutput = { status: 'success', result };
       if (onOutput) await onOutput(successOutput);
       resolve(successOutput);
     });

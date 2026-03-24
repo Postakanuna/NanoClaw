@@ -38,6 +38,8 @@ build = ["npm", "run", "build"]
 [userenv.shared]
 DEV_MODE = "true"
 ASSISTANT_NAME = "Andy"
+GLM5_BASE_URL = "https://api.us-west-2.modal.direct/v1"
+GLM5_MODEL = "zai-org/GLM-5-FP8"
 
 [[ports]]
 localPort = 3001

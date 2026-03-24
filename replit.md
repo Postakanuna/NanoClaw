@@ -35,13 +35,18 @@ Set `DEV_MODE=true` (already configured as a Replit env var) to bypass the Docke
 - If `claude` is not installed, a stub response is returned explaining the situation
 - **Never use DEV_MODE in production** — there is no filesystem isolation between groups
 
-To enable full agent responses in dev mode, add your Anthropic credentials to `.env`:
+To enable full agent responses in dev mode, use one of these backends (priority order):
+
+**Option A — GLM-5 API (configured):**
+Set `GLM5_API_KEY` as a Replit secret (already done). Configure endpoint and model via env vars:
+- `GLM5_BASE_URL` = `https://api.us-west-2.modal.direct/v1` (default)
+- `GLM5_MODEL` = `zai-org/GLM-5-FP8` (default)
+GLM-5 is an OpenAI-compatible reasoning model. Note: responses may take up to a few minutes.
+
+**Option B — Claude CLI:**
+Install Claude Code CLI and add to `.env`:
 ```
 ANTHROPIC_API_KEY=sk-ant-...
-```
-or
-```
-CLAUDE_CODE_OAUTH_TOKEN=<token>
 ```
 
 For production (your own server with Docker):
