@@ -1,12 +1,25 @@
 /**
  * Container runtime abstraction for NanoClaw.
  * All runtime-specific logic lives here so swapping runtimes means changing one file.
+ *
+ * DEV_MODE: when DEV_MODE=true in .env / environment, the Docker runtime check is
+ * skipped and agents run directly in the host process (no container isolation).
+ * This allows development and testing on platforms where Docker is unavailable
+ * (e.g. Replit). Never use DEV_MODE in production.
  */
 import { execSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 
+import { readEnvFile } from './env.js';
 import { logger } from './logger.js';
+
+/** Returns true when running in developer mode (no Docker required). */
+export function isDevMode(): boolean {
+  const env = readEnvFile(['DEV_MODE']);
+  const val = process.env.DEV_MODE || env.DEV_MODE || '';
+  return val.toLowerCase() === 'true' || val === '1';
+}
 
 /** The container runtime binary name. */
 export const CONTAINER_RUNTIME_BIN = 'docker';
@@ -64,6 +77,29 @@ export function stopContainer(name: string): string {
 
 /** Ensure the container runtime is running, starting it if needed. */
 export function ensureContainerRuntimeRunning(): void {
+  if (isDevMode()) {
+    console.error(
+      '\n╔════════════════════════════════════════════════════════════════╗',
+    );
+    console.error(
+      '║  DEV MODE: Docker check skipped                                ║',
+    );
+    console.error(
+      '║                                                                ║',
+    );
+    console.error(
+      '║  Agents will run directly in the host process (no isolation).  ║',
+    );
+    console.error(
+      '║  Set DEV_MODE=false and install Docker for production use.     ║',
+    );
+    console.error(
+      '╚════════════════════════════════════════════════════════════════╝\n',
+    );
+    logger.warn('DEV_MODE enabled — container runtime check skipped');
+    return;
+  }
+
   try {
     execSync(`${CONTAINER_RUNTIME_BIN} info`, {
       stdio: 'pipe',

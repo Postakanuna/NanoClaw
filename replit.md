@@ -26,14 +26,28 @@ NanoClaw is a personal Claude AI assistant that routes messages from chat channe
 | `src/db.ts` | SQLite operations |
 | `src/container-runtime.ts` | Docker runtime abstraction |
 
-## Important: Docker Dependency
+## Dev Mode (Replit / No Docker)
 
-NanoClaw **requires Docker** to run Claude agents in isolated containers. In Replit's sandbox environment, Docker is not available, so the service will start but fail at the container runtime check.
+Set `DEV_MODE=true` (already configured as a Replit env var) to bypass the Docker requirement:
 
-To run NanoClaw fully:
-- Docker must be installed and running on the host
-- Or use the macOS Apple Container runtime (for Apple Silicon)
-- Run `/setup` in Claude Code after cloning to install dependencies and configure channels
+- The service starts normally — database, credential proxy, channel routing all work
+- When an agent invocation is triggered, `claude` CLI is run directly on the host (no container isolation)
+- If `claude` is not installed, a stub response is returned explaining the situation
+- **Never use DEV_MODE in production** — there is no filesystem isolation between groups
+
+To enable full agent responses in dev mode, add your Anthropic credentials to `.env`:
+```
+ANTHROPIC_API_KEY=sk-ant-...
+```
+or
+```
+CLAUDE_CODE_OAUTH_TOKEN=<token>
+```
+
+For production (your own server with Docker):
+- Set `DEV_MODE=false` (or remove the variable)
+- Docker must be installed and running
+- Run `/setup` in Claude Code after cloning to configure channels
 
 ## Workflow
 

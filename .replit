@@ -32,3 +32,13 @@ outputType = "console"
 deploymentTarget = "vm"
 run = ["node", "dist/index.js"]
 build = ["npm", "run", "build"]
+
+[userenv]
+
+[userenv.shared]
+DEV_MODE = "true"
+ASSISTANT_NAME = "Andy"
+
+[[ports]]
+localPort = 3001
+externalPort = 80

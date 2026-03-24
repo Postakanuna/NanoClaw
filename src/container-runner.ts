@@ -642,6 +642,157 @@ export async function runContainerAgent(
   });
 }
 
+/**
+ * DEV MODE agent runner.
+ *
+ * Invokes `claude` CLI directly in the host process instead of inside a Docker
+ * container. No filesystem isolation is applied — all paths are host paths.
+ * If `claude` is not installed, returns a stub response explaining the situation.
+ *
+ * This function intentionally mirrors the signature of `runContainerAgent` so
+ * callers can swap between them with a single conditional.
+ */
+export async function runDevAgent(
+  group: RegisteredGroup,
+  input: ContainerInput,
+  onProcess: (proc: ChildProcess, containerName: string) => void,
+  onOutput?: (output: ContainerOutput) => Promise<void>,
+): Promise<ContainerOutput> {
+  const groupDir = resolveGroupFolderPath(group.folder);
+  fs.mkdirSync(path.join(groupDir, 'logs'), { recursive: true });
+
+  const devName = `dev-${group.folder}-${Date.now()}`;
+
+  logger.info(
+    { group: group.name, devName, isMain: input.isMain },
+    'DEV MODE: spawning agent directly (no container)',
+  );
+
+  // Check whether the claude CLI is available
+  let claudeBin: string;
+  try {
+    const { execSync: es } = await import('child_process');
+    claudeBin = es('which claude 2>/dev/null || echo ""', {
+      encoding: 'utf-8',
+    }).trim();
+  } catch {
+    claudeBin = '';
+  }
+
+  if (!claudeBin) {
+    const stubMsg =
+      '[DEV MODE] claude CLI not found on host. ' +
+      'Install Claude Code (https://claude.ai/download) and add ANTHROPIC_API_KEY or ' +
+      'CLAUDE_CODE_OAUTH_TOKEN to .env to enable agent responses. ' +
+      'The NanoClaw service itself is running normally — channels, routing and DB all work.';
+
+    logger.warn({ group: group.name }, 'DEV MODE: claude CLI not found, returning stub');
+
+    const stubOutput: ContainerOutput = { status: 'success', result: stubMsg };
+
+    if (onOutput) {
+      await onOutput(stubOutput);
+    }
+
+    return stubOutput;
+  }
+
+  // Build environment for the direct claude invocation.
+  // Credentials are passed directly (no credential proxy needed in dev mode).
+  const secrets = (await import('./env.js')).readEnvFile([
+    'ANTHROPIC_API_KEY',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_BASE_URL',
+  ]);
+
+  const childEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...(secrets.ANTHROPIC_API_KEY
+      ? { ANTHROPIC_API_KEY: secrets.ANTHROPIC_API_KEY }
+      : {}),
+    ...(secrets.CLAUDE_CODE_OAUTH_TOKEN
+      ? { CLAUDE_CODE_OAUTH_TOKEN: secrets.CLAUDE_CODE_OAUTH_TOKEN }
+      : {}),
+    ...(secrets.ANTHROPIC_AUTH_TOKEN
+      ? { ANTHROPIC_AUTH_TOKEN: secrets.ANTHROPIC_AUTH_TOKEN }
+      : {}),
+    ...(secrets.ANTHROPIC_BASE_URL
+      ? { ANTHROPIC_BASE_URL: secrets.ANTHROPIC_BASE_URL }
+      : {}),
+  };
+
+  return new Promise((resolve) => {
+    // Run claude in non-interactive print mode: `claude -p "<prompt>"`
+    const proc = spawn(claudeBin, ['--print', input.prompt], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: childEnv,
+      cwd: groupDir,
+    });
+
+    onProcess(proc, devName);
+
+    let stdout = '';
+    let stderr = '';
+
+    proc.stdout.on('data', (d: Buffer) => {
+      stdout += d.toString();
+    });
+    proc.stderr.on('data', (d: Buffer) => {
+      stderr += d.toString();
+    });
+
+    const timeout = setTimeout(() => {
+      logger.error({ group: group.name }, 'DEV MODE: claude CLI timed out');
+      proc.kill('SIGKILL');
+    }, CONTAINER_TIMEOUT);
+
+    proc.on('close', async (code) => {
+      clearTimeout(timeout);
+      const result = stdout.trim() || null;
+
+      if (code !== 0) {
+        logger.error(
+          { group: group.name, code, stderr },
+          'DEV MODE: claude CLI exited with error',
+        );
+        const errOutput: ContainerOutput = {
+          status: 'error',
+          result: null,
+          error: `claude CLI exited with code ${code}: ${stderr.slice(-300)}`,
+        };
+        if (onOutput) await onOutput(errOutput);
+        resolve(errOutput);
+        return;
+      }
+
+      logger.info(
+        { group: group.name, resultLength: result?.length ?? 0 },
+        'DEV MODE: claude CLI completed',
+      );
+
+      const successOutput: ContainerOutput = {
+        status: 'success',
+        result,
+      };
+      if (onOutput) await onOutput(successOutput);
+      resolve(successOutput);
+    });
+
+    proc.on('error', async (err) => {
+      clearTimeout(timeout);
+      logger.error({ group: group.name, err }, 'DEV MODE: claude CLI spawn error');
+      const errOutput: ContainerOutput = {
+        status: 'error',
+        result: null,
+        error: `claude CLI spawn error: ${err.message}`,
+      };
+      if (onOutput) await onOutput(errOutput);
+      resolve(errOutput);
+    });
+  });
+}
+
 export function writeTasksSnapshot(
   groupFolder: string,
   isMain: boolean,

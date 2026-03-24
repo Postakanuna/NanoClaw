@@ -18,12 +18,14 @@ import {
 import {
   ContainerOutput,
   runContainerAgent,
+  runDevAgent,
   writeGroupsSnapshot,
   writeTasksSnapshot,
 } from './container-runner.js';
 import {
   cleanupOrphans,
   ensureContainerRuntimeRunning,
+  isDevMode,
   PROXY_BIND_HOST,
 } from './container-runtime.js';
 import {
@@ -311,7 +313,8 @@ async function runAgent(
     : undefined;
 
   try {
-    const output = await runContainerAgent(
+    const runAgent = isDevMode() ? runDevAgent : runContainerAgent;
+    const output = await runAgent(
       group,
       {
         prompt,
@@ -467,7 +470,9 @@ function recoverPendingMessages(): void {
 
 function ensureContainerSystemRunning(): void {
   ensureContainerRuntimeRunning();
-  cleanupOrphans();
+  if (!isDevMode()) {
+    cleanupOrphans();
+  }
 }
 
 async function main(): Promise<void> {
@@ -593,8 +598,16 @@ async function main(): Promise<void> {
     await channel.connect();
   }
   if (channels.length === 0) {
-    logger.fatal('No channels connected');
-    process.exit(1);
+    if (isDevMode()) {
+      logger.warn(
+        'DEV MODE: No channels connected. ' +
+          'The service is running but cannot receive messages until a channel is configured. ' +
+          'Add a channel (e.g. Telegram, Slack) via the appropriate skill.',
+      );
+    } else {
+      logger.fatal('No channels connected');
+      process.exit(1);
+    }
   }
 
   // Start subsystems (independently of connection handler)
