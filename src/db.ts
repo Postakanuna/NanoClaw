@@ -82,6 +82,19 @@ function createSchema(database: Database.Database): void {
       container_config TEXT,
       requires_trigger INTEGER DEFAULT 1
     );
+
+    CREATE TABLE IF NOT EXISTS agent_memories (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      content TEXT NOT NULL,
+      category TEXT DEFAULT 'general',
+      importance REAL DEFAULT 0.5,
+      created_at TEXT NOT NULL,
+      accessed_at TEXT,
+      access_count INTEGER DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_memories_user ON agent_memories(user_id);
+    CREATE INDEX IF NOT EXISTS idx_memories_created ON agent_memories(user_id, created_at);
   `);
 
   // Add context_mode column if it doesn't exist (migration for existing DBs)
@@ -694,4 +707,66 @@ function migrateJsonState(): void {
       }
     }
   }
+}
+
+// ============================================================================
+// Agent Memory (Этап 0: persistent per-user fact storage)
+// ============================================================================
+
+export interface AgentMemory {
+  id: string;
+  user_id: string;
+  content: string;
+  category: string;
+  importance: number;
+  created_at: string;
+  accessed_at: string | null;
+  access_count: number;
+}
+
+export function storeMemory(
+  id: string,
+  userId: string,
+  content: string,
+  category: string = 'general',
+  importance: number = 0.5,
+): void {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO agent_memories (id, user_id, content, category, importance, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      content = excluded.content,
+      category = excluded.category,
+      importance = excluded.importance
+  `).run(id, userId, content, category, importance, now);
+}
+
+export function getMemoriesByUser(userId: string): AgentMemory[] {
+  return db.prepare(`
+    SELECT * FROM agent_memories
+    WHERE user_id = ?
+    ORDER BY importance DESC, access_count DESC, created_at DESC
+    LIMIT 200
+  `).all(userId) as AgentMemory[];
+}
+
+export function touchMemory(id: string): void {
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE agent_memories
+    SET accessed_at = ?, access_count = access_count + 1
+    WHERE id = ?
+  `).run(now, id);
+}
+
+export function deleteMemory(id: string): void {
+  db.prepare(`DELETE FROM agent_memories WHERE id = ?`).run(id);
+}
+
+export function countMemoriesByUser(userId: string): number {
+  const row = db.prepare(`
+    SELECT COUNT(*) as cnt FROM agent_memories WHERE user_id = ?
+  `).get(userId) as { cnt: number };
+  return row.cnt;
 }

@@ -27,6 +27,7 @@ import {
 } from './container-runtime.js';
 import { detectAuthMode } from './credential-proxy.js';
 import { validateAdditionalMounts } from './mount-security.js';
+import { captureMemoriesAsync, recallMemories } from './memory.js';
 import { RegisteredGroup } from './types.js';
 
 // Sentinel markers for robust output parsing (must match agent-runner)
@@ -678,9 +679,21 @@ async function runGlm5Agent(
     'DEV MODE: calling GLM-5 API',
   );
 
+  // Auto-Recall: inject relevant memories into system context
+  const memoryContext = !input.isScheduledTask
+    ? recallMemories(input.chatJid, input.prompt)
+    : null;
+
+  const messages: Array<{ role: string; content: string }> = [];
+  if (memoryContext) {
+    messages.push({ role: 'system', content: memoryContext });
+    logger.debug({ group: group.name }, '[memory] injected recall context');
+  }
+  messages.push({ role: 'user', content: input.prompt });
+
   const body = JSON.stringify({
     model,
-    messages: [{ role: 'user', content: input.prompt }],
+    messages,
     max_tokens: 2000,
   });
 
@@ -733,6 +746,11 @@ async function runGlm5Agent(
               { group: group.name, resultLength: text?.length ?? 0 },
               'DEV MODE: GLM-5 response received',
             );
+
+            // Auto-Capture: extract and store facts async (non-blocking)
+            if (text && !input.isScheduledTask) {
+              captureMemoriesAsync(input.chatJid, input.prompt, text);
+            }
 
             const successOutput: ContainerOutput = { status: 'success', result: text };
             if (onOutput) await onOutput(successOutput);

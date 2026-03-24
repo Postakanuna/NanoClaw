@@ -21,9 +21,10 @@ NanoClaw is a personal Claude AI assistant that routes messages from chat channe
 | `src/ipc.ts` | IPC watcher and task processing |
 | `src/router.ts` | Message formatting and outbound routing |
 | `src/config.ts` | Trigger pattern, paths, intervals |
-| `src/container-runner.ts` | Spawns Claude agent containers |
+| `src/container-runner.ts` | Spawns Claude agent containers; hooks auto-recall/auto-capture |
+| `src/memory.ts` | Agent memory: auto-recall + auto-capture via GLM-5 extraction |
 | `src/task-scheduler.ts` | Runs scheduled tasks |
-| `src/db.ts` | SQLite operations |
+| `src/db.ts` | SQLite operations (includes `agent_memories` table) |
 | `src/container-runtime.ts` | Docker runtime abstraction |
 
 ## Dev Mode (Replit / No Docker)
@@ -79,6 +80,32 @@ Channels (WhatsApp, Telegram, Slack, Discord, Gmail) self-register at startup vi
 ### Adding More Channels
 
 Additional channel skills are in `.claude/skills/` (e.g. `add-slack`, `add-discord`). Each skill merges in the channel code and guides through setup.
+
+## Agent Memory (Этап 0)
+
+Persistent per-user memory with auto-recall and auto-capture, implemented in `src/memory.ts`.
+
+**Architecture:**
+- **Storage**: SQLite `agent_memories` table (same DB as messages)
+- **LLM extraction**: GLM-5 extracts durable facts from each conversation asynchronously
+- **Auto-Recall**: Relevant memories injected as `<memory>` system context before each GLM-5 call
+- **Auto-Capture**: Facts extracted and stored after each response (non-blocking, `setImmediate`)
+- **Search**: Keyword-based scoring with importance + access-frequency boost (vector search in Этап 2)
+- **Dedup**: Keyword overlap check prevents near-duplicate facts (≥65% token overlap → skip)
+- **User isolation**: Each `chatJid` (e.g. `tg:5364436559`) is its own memory namespace
+- **Noise filter**: Ignores heartbeats, single-word acks, scheduled task invocations
+
+**Roadmap**: Upgraded to LanceDB hybrid retrieval (vector + BM25 + RRF fusion) in Этап 2 (Фаза 4).
+
+## Implementation Roadmap
+
+| Этап | What | Status |
+|------|------|--------|
+| 0 | Persistent memory: auto-recall + auto-capture (SQLite + GLM-5) | ✅ Done |
+| 1 | LLM abstraction (vendor-agnostic) + Reliability Engine + Tool Registry + Agentic Loop | Planned |
+| 2 | Semantic memory: LanceDB hybrid retrieval + 3-tier + LLM extraction + self-improvement | Planned |
+| 3 | Agent Teams: Worker Threads + orchestrator + subagent isolation | Planned |
+| 4 | Telegram Swarm + Model Router + auto-recall/capture hooks | Planned |
 
 ## Deployment
 
