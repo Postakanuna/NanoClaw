@@ -86,6 +86,8 @@ export interface OpenAICompatConfig {
   maxTokens?: number;
   temperature?: number;
   timeoutMs?: number;
+  /** Additional HTTP headers sent with every request (e.g. OpenRouter requires HTTP-Referer) */
+  extraHeaders?: Record<string, string>;
 }
 
 export class OpenAICompatProvider implements LLMProvider {
@@ -105,6 +107,7 @@ export class OpenAICompatProvider implements LLMProvider {
       maxTokens: config.maxTokens ?? 4096,
       temperature: config.temperature ?? 0.7,
       timeoutMs: config.timeoutMs ?? 120_000,
+      extraHeaders: config.extraHeaders ?? {},
     };
 
     this.name = `openai-compat(${new URL(this.config.baseUrl).hostname})`;
@@ -150,6 +153,7 @@ export class OpenAICompatProvider implements LLMProvider {
             'Content-Type': 'application/json',
             ...(this.config.apiKey ? { Authorization: `Bearer ${this.config.apiKey}` } : {}),
             'Content-Length': Buffer.byteLength(body),
+            ...this.config.extraHeaders,
           },
         },
         (res) => {

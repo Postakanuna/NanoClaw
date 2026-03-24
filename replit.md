@@ -23,6 +23,7 @@ NanoClaw is a personal Claude AI assistant that routes messages from chat channe
 | `src/config.ts` | Trigger pattern, paths, intervals |
 | `src/container-runner.ts` | Spawns Claude agent containers; hooks auto-recall/auto-capture |
 | `src/agent/tools/web.ts` | web_search (DuckDuckGo, no API key) + fetch_url (HTML→text extractor) |
+| `src/agent/llm/router.ts` | Model Router: rule-based classifier → fast (OpenRouter) or powerful (GLM-5) |
 | `src/agent/teams/profiles.ts` | Role definitions: researcher, coder, analyst, writer, shell |
 | `src/agent/teams/spawn-tool.ts` | `spawn_agent` tool — coordinator delegates tasks to specialist sub-agents |
 | `src/agent/teams/index.ts` | Agent Teams public API (Этап 3) |
