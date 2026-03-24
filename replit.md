@@ -22,7 +22,13 @@ NanoClaw is a personal Claude AI assistant that routes messages from chat channe
 | `src/router.ts` | Message formatting and outbound routing |
 | `src/config.ts` | Trigger pattern, paths, intervals |
 | `src/container-runner.ts` | Spawns Claude agent containers; hooks auto-recall/auto-capture |
-| `src/memory.ts` | Agent memory: auto-recall + auto-capture via GLM-5 extraction |
+| `src/memory.ts` | Memory façade — re-exports from `src/memory/` (Этап 2 hybrid system) |
+| `src/memory/index.ts` | Public API: `recallMemories` (async, hybrid) + `captureMemoriesAsync` |
+| `src/memory/embeddings.ts` | Transformers.js: local all-MiniLM-L6-v2 embeddings (384-dim, no API needed) |
+| `src/memory/retrieval.ts` | Hybrid search: cosine + BM25 + RRF fusion + Weibull decay + tier boost |
+| `src/memory/tiers.ts` | 3-tier system (peripheral→working→core) + Weibull freshness decay |
+| `src/memory/extractor.ts` | LLM-based fact extraction with importance + fact_key (temporal versioning) |
+| `src/memory/self-improvement.ts` | LEARNINGS.md + ERRORS.md per group — injected into system prompt |
 | `src/task-scheduler.ts` | Runs scheduled tasks |
 | `src/db.ts` | SQLite operations (includes `agent_memories` table) |
 | `src/container-runtime.ts` | Docker runtime abstraction |

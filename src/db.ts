@@ -172,6 +172,11 @@ function createSchema(database: Database.Database): void {
   } catch {
     /* columns already exist */
   }
+
+  // Этап 2: semantic memory columns for agent_memories
+  try { database.exec(`ALTER TABLE agent_memories ADD COLUMN embedding TEXT`); } catch { /* exists */ }
+  try { database.exec(`ALTER TABLE agent_memories ADD COLUMN tier TEXT DEFAULT 'peripheral'`); } catch { /* exists */ }
+  try { database.exec(`ALTER TABLE agent_memories ADD COLUMN fact_key TEXT`); } catch { /* exists */ }
 }
 
 export function initDatabase(): void {
@@ -742,6 +747,9 @@ export interface AgentMemory {
   created_at: string;
   accessed_at: string | null;
   access_count: number;
+  embedding: string | null;
+  tier: 'peripheral' | 'working' | 'core';
+  fact_key: string | null;
 }
 
 export function storeMemory(
@@ -750,16 +758,32 @@ export function storeMemory(
   content: string,
   category: string = 'general',
   importance: number = 0.5,
+  opts: { embedding?: number[]; tier?: string; factKey?: string } = {},
 ): void {
   const now = new Date().toISOString();
+  const embeddingJson = opts.embedding ? JSON.stringify(opts.embedding) : null;
+  const tier = opts.tier ?? 'peripheral';
+  const factKey = opts.factKey ?? null;
   db.prepare(`
-    INSERT INTO agent_memories (id, user_id, content, category, importance, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO agent_memories (id, user_id, content, category, importance, created_at, embedding, tier, fact_key)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       content = excluded.content,
       category = excluded.category,
-      importance = excluded.importance
-  `).run(id, userId, content, category, importance, now);
+      importance = excluded.importance,
+      embedding = COALESCE(excluded.embedding, agent_memories.embedding),
+      tier = COALESCE(excluded.tier, agent_memories.tier),
+      fact_key = COALESCE(excluded.fact_key, agent_memories.fact_key)
+  `).run(id, userId, content, category, importance, now, embeddingJson, tier, factKey);
+}
+
+export function updateMemoryEmbedding(id: string, embedding: number[]): void {
+  db.prepare(`UPDATE agent_memories SET embedding = ? WHERE id = ?`)
+    .run(JSON.stringify(embedding), id);
+}
+
+export function setMemoryTier(id: string, tier: 'peripheral' | 'working' | 'core'): void {
+  db.prepare(`UPDATE agent_memories SET tier = ? WHERE id = ?`).run(tier, id);
 }
 
 export function getMemoriesByUser(userId: string): AgentMemory[] {
@@ -767,7 +791,7 @@ export function getMemoriesByUser(userId: string): AgentMemory[] {
     SELECT * FROM agent_memories
     WHERE user_id = ?
     ORDER BY importance DESC, access_count DESC, created_at DESC
-    LIMIT 200
+    LIMIT 500
   `).all(userId) as AgentMemory[];
 }
 

@@ -16,7 +16,11 @@
  */
 
 import { logger } from '../logger.js';
-import { captureMemoriesAsync, recallMemories } from '../memory.js';
+import {
+  captureMemoriesAsync,
+  readForPrompt,
+  recallMemories,
+} from '../memory/index.js';
 import {
   buildRetryMessage,
   checkLoopGuard,
@@ -38,7 +42,11 @@ const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 // System prompt builder
 // ============================================================================
 
-function buildSystemPrompt(config: AgentConfig, memoryContext: string | null): string {
+function buildSystemPrompt(
+  config: AgentConfig,
+  memoryContext: string | null,
+  selfImprovementContext: string | null,
+): string {
   const name = config.assistantName ?? 'Andy';
   const parts: string[] = [
     `You are ${name}, a helpful AI assistant with access to tools.`,
@@ -54,6 +62,10 @@ function buildSystemPrompt(config: AgentConfig, memoryContext: string | null): s
 
   if (memoryContext) {
     parts.push('\n' + memoryContext);
+  }
+
+  if (selfImprovementContext) {
+    parts.push('\n' + selfImprovementContext);
   }
 
   return parts.join('\n');
@@ -104,13 +116,16 @@ export async function runAgentLoop(
   const session = new SessionManager(groupFolder, provider.contextWindowTokens);
   let history = session.load();
 
-  // ── Auto-Recall (Этап 0 memory) ────────────────────────────────────────────
-  const memoryContext = recallMemories(chatJid, userMessage);
+  // ── Auto-Recall (Этап 2 hybrid memory) ────────────────────────────────────
+  const [memoryContext, selfImprovementContext] = await Promise.all([
+    recallMemories(chatJid, userMessage),
+    Promise.resolve(groupFolder ? readForPrompt(groupFolder) : null),
+  ]);
 
   // ── System prompt ──────────────────────────────────────────────────────────
   const systemMsg: Message = {
     role: 'system',
-    content: buildSystemPrompt(config, memoryContext),
+    content: buildSystemPrompt(config, memoryContext, selfImprovementContext),
   };
 
   // ── Append user message ────────────────────────────────────────────────────
