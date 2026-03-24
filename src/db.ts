@@ -95,6 +95,26 @@ function createSchema(database: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_memories_user ON agent_memories(user_id);
     CREATE INDEX IF NOT EXISTS idx_memories_created ON agent_memories(user_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS agent_session_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      group_folder TEXT NOT NULL,
+      role TEXT NOT NULL,
+      content TEXT,
+      tool_calls TEXT,
+      tool_call_id TEXT,
+      name TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_session_msgs ON agent_session_messages(group_folder, id);
+
+    CREATE TABLE IF NOT EXISTS agent_session_meta (
+      group_folder TEXT PRIMARY KEY,
+      summary TEXT,
+      total_messages INTEGER DEFAULT 0,
+      last_compaction TEXT,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // Add context_mode column if it doesn't exist (migration for existing DBs)
@@ -769,4 +789,93 @@ export function countMemoriesByUser(userId: string): number {
     SELECT COUNT(*) as cnt FROM agent_memories WHERE user_id = ?
   `).get(userId) as { cnt: number };
   return row.cnt;
+}
+
+// ============================================================================
+// Agent Session Memory (Этап 1: message history + compaction metadata)
+// ============================================================================
+
+export interface SessionMessage {
+  id: number;
+  group_folder: string;
+  role: string;
+  content: string | null;
+  tool_calls: string | null;
+  tool_call_id: string | null;
+  name: string | null;
+  created_at: string;
+}
+
+export function appendSessionMessage(
+  groupFolder: string,
+  role: string,
+  content: string | null,
+  toolCalls?: string | null,
+  toolCallId?: string | null,
+  name?: string | null,
+): void {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO agent_session_messages
+      (group_folder, role, content, tool_calls, tool_call_id, name, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(groupFolder, role, content ?? null, toolCalls ?? null, toolCallId ?? null, name ?? null, now);
+}
+
+export function getSessionMessages(groupFolder: string, limit?: number): SessionMessage[] {
+  if (limit) {
+    return db.prepare(`
+      SELECT * FROM agent_session_messages
+      WHERE group_folder = ?
+      ORDER BY id DESC
+      LIMIT ?
+    `).all(groupFolder, limit).reverse() as SessionMessage[];
+  }
+  return db.prepare(`
+    SELECT * FROM agent_session_messages
+    WHERE group_folder = ?
+    ORDER BY id ASC
+  `).all(groupFolder) as SessionMessage[];
+}
+
+export function clearSessionMessages(groupFolder: string): void {
+  db.prepare(`DELETE FROM agent_session_messages WHERE group_folder = ?`).run(groupFolder);
+}
+
+export function countSessionMessages(groupFolder: string): number {
+  const row = db.prepare(`
+    SELECT COUNT(*) as cnt FROM agent_session_messages WHERE group_folder = ?
+  `).get(groupFolder) as { cnt: number };
+  return row.cnt;
+}
+
+export interface SessionMeta {
+  group_folder: string;
+  summary: string | null;
+  total_messages: number;
+  last_compaction: string | null;
+  updated_at: string;
+}
+
+export function getSessionMeta(groupFolder: string): SessionMeta | undefined {
+  return db.prepare(`SELECT * FROM agent_session_meta WHERE group_folder = ?`)
+    .get(groupFolder) as SessionMeta | undefined;
+}
+
+export function upsertSessionMeta(
+  groupFolder: string,
+  summary: string | null,
+  totalMessages: number,
+  lastCompaction?: string | null,
+): void {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO agent_session_meta (group_folder, summary, total_messages, last_compaction, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(group_folder) DO UPDATE SET
+      summary = excluded.summary,
+      total_messages = excluded.total_messages,
+      last_compaction = COALESCE(excluded.last_compaction, last_compaction),
+      updated_at = excluded.updated_at
+  `).run(groupFolder, summary, totalMessages, lastCompaction ?? null, now);
 }

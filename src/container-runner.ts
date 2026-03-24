@@ -27,7 +27,10 @@ import {
 } from './container-runtime.js';
 import { detectAuthMode } from './credential-proxy.js';
 import { validateAdditionalMounts } from './mount-security.js';
-import { captureMemoriesAsync, recallMemories } from './memory.js';
+import { runAgentLoop } from './agent/loop.js';
+import { getLLMProvider } from './agent/llm/index.js';
+import { getAllTools } from './agent/tools/registry.js';
+import { ASSISTANT_NAME } from './config.js';
 import { RegisteredGroup } from './types.js';
 
 // Sentinel markers for robust output parsing (must match agent-runner)
@@ -644,11 +647,10 @@ export async function runContainerAgent(
 }
 
 /**
- * GLM-5 agent runner (dev mode).
+ * Agentic loop runner (dev mode).
  *
- * Calls the GLM-5 OpenAI-compatible API directly and returns the response as a
- * ContainerOutput. Configured via GLM5_API_KEY (secret), GLM5_BASE_URL, and
- * GLM5_MODEL environment variables.
+ * Replaces single-shot GLM-5 calls with a full agentic loop:
+ *   LLM abstraction → tools → session memory → reliability → auto-recall/capture
  *
  * Because there is no child process, a minimal EventEmitter is passed to
  * onProcess so the queue can track the "invocation" lifecycle correctly.
@@ -660,144 +662,63 @@ async function runGlm5Agent(
   onOutput?: (output: ContainerOutput) => Promise<void>,
 ): Promise<ContainerOutput> {
   const { EventEmitter } = await import('events');
-  const { request: httpsRequest } = await import('https');
 
-  const devName = `glm5-${group.folder}-${Date.now()}`;
-
-  // Pass a minimal fake process so the queue can track this invocation
+  const devName = `agent-${group.folder}-${Date.now()}`;
   const fakeProc = new EventEmitter() as unknown as ChildProcess;
   onProcess(fakeProc, devName);
 
-  const apiKey = process.env.GLM5_API_KEY || '';
-  const baseUrl = process.env.GLM5_BASE_URL || 'https://api.us-west-2.modal.direct/v1';
-  const model = process.env.GLM5_MODEL || 'zai-org/GLM-5-FP8';
+  // Workspace for the agent (bash, file tools run here)
+  const groupDir = resolveGroupFolderPath(group.folder);
+  const workDir = path.join(groupDir, 'workspace');
+  fs.mkdirSync(workDir, { recursive: true });
 
-  const url = new URL(`${baseUrl}/chat/completions`);
+  // Optional custom system prompt from group folder
+  let systemPrompt: string | undefined;
+  const systemPromptPath = path.join(groupDir, 'SYSTEM.md');
+  if (fs.existsSync(systemPromptPath)) {
+    try { systemPrompt = fs.readFileSync(systemPromptPath, 'utf-8').trim(); } catch { /* ignore */ }
+  }
 
   logger.info(
-    { group: group.name, model, host: url.hostname },
-    'DEV MODE: calling GLM-5 API',
+    { group: group.name, model: process.env.GLM5_MODEL ?? 'auto', workDir },
+    'DEV MODE: running agentic loop',
   );
 
-  // Auto-Recall: inject relevant memories into system context
-  const memoryContext = !input.isScheduledTask
-    ? recallMemories(input.chatJid, input.prompt)
-    : null;
+  try {
+    const provider = getLLMProvider();
+    const tools = getAllTools();
+    const sessionId = input.sessionId ?? `${group.folder}-${Date.now()}`;
 
-  const messages: Array<{ role: string; content: string }> = [];
-  if (memoryContext) {
-    messages.push({ role: 'system', content: memoryContext });
-    logger.debug({ group: group.name }, '[memory] injected recall context');
-  }
-  messages.push({ role: 'user', content: input.prompt });
-
-  const body = JSON.stringify({
-    model,
-    messages,
-    max_tokens: 2000,
-  });
-
-  return new Promise((resolve) => {
-    const req = httpsRequest(
+    const result = await runAgentLoop(
       {
-        hostname: url.hostname,
-        port: url.port || 443,
-        path: url.pathname,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Length': Buffer.byteLength(body),
-        },
+        provider,
+        tools,
+        workDir,
+        groupFolder: group.folder,
+        chatJid: input.chatJid,
+        sessionId,
+        systemPrompt,
+        assistantName: ASSISTANT_NAME,
+        maxSteps: input.isScheduledTask ? 10 : 20,
       },
-      async (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (c: Buffer) => chunks.push(c));
-        res.on('end', async () => {
-          const raw = Buffer.concat(chunks).toString('utf-8');
-
-          if (res.statusCode && res.statusCode >= 400) {
-            logger.error(
-              { group: group.name, status: res.statusCode, body: raw },
-              'GLM-5 API error response',
-            );
-            const errOutput: ContainerOutput = {
-              status: 'error',
-              result: null,
-              error: `GLM-5 API returned HTTP ${res.statusCode}: ${raw.slice(0, 300)}`,
-            };
-            if (onOutput) await onOutput(errOutput);
-            resolve(errOutput);
-            return;
-          }
-
-          try {
-            const json = JSON.parse(raw) as {
-              choices?: Array<{
-                message?: { content?: string | null; reasoning_content?: string | null };
-              }>;
-            };
-            const msg = json.choices?.[0]?.message;
-            // GLM-5 is a reasoning model: final answer is in `content`,
-            // chain-of-thought is in `reasoning_content`. Use whichever is available.
-            const text = (msg?.content?.trim() || msg?.reasoning_content?.trim()) ?? null;
-
-            logger.info(
-              { group: group.name, resultLength: text?.length ?? 0 },
-              'DEV MODE: GLM-5 response received',
-            );
-
-            // Auto-Capture: extract and store facts async (non-blocking)
-            if (text && !input.isScheduledTask) {
-              captureMemoriesAsync(input.chatJid, input.prompt, text);
-            }
-
-            const successOutput: ContainerOutput = { status: 'success', result: text };
-            if (onOutput) await onOutput(successOutput);
-            resolve(successOutput);
-          } catch (err) {
-            logger.error({ group: group.name, raw, err }, 'Failed to parse GLM-5 response');
-            const errOutput: ContainerOutput = {
-              status: 'error',
-              result: null,
-              error: `Failed to parse GLM-5 response: ${err instanceof Error ? err.message : String(err)}`,
-            };
-            if (onOutput) await onOutput(errOutput);
-            resolve(errOutput);
-          }
-        });
-      },
+      input.prompt,
     );
 
-    req.on('error', async (err) => {
-      logger.error({ group: group.name, err }, 'GLM-5 API request error');
-      const errOutput: ContainerOutput = {
-        status: 'error',
-        result: null,
-        error: `GLM-5 API request error: ${err.message}`,
-      };
-      if (onOutput) await onOutput(errOutput);
-      resolve(errOutput);
-    });
+    const output: ContainerOutput = {
+      status: result.status === 'error' ? 'error' : 'success',
+      result: result.reply,
+      ...(result.error ? { error: result.error } : {}),
+    };
 
-    // GLM-5 is a reasoning model and can take several minutes.
-    // Use CONTAINER_TIMEOUT as the upper bound.
-    req.setTimeout(CONTAINER_TIMEOUT, () => {
-      req.destroy();
-      logger.error({ group: group.name }, 'GLM-5 API request timed out');
-      const errOutput: ContainerOutput = {
-        status: 'error',
-        result: null,
-        error: `GLM-5 API request timed out after ${CONTAINER_TIMEOUT}ms`,
-      };
-      void (onOutput ? onOutput(errOutput) : Promise.resolve()).then(() =>
-        resolve(errOutput),
-      );
-    });
-
-    req.write(body);
-    req.end();
-  });
+    if (onOutput) await onOutput(output);
+    return output;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ group: group.name, err: msg }, 'Agentic loop failed');
+    const errOutput: ContainerOutput = { status: 'error', result: null, error: msg };
+    if (onOutput) await onOutput(errOutput);
+    return errOutput;
+  }
 }
 
 /**

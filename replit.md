@@ -102,7 +102,7 @@ Persistent per-user memory with auto-recall and auto-capture, implemented in `sr
 | Этап | What | Status |
 |------|------|--------|
 | 0 | Persistent memory: auto-recall + auto-capture (SQLite + GLM-5) | ✅ Done |
-| 1 | LLM abstraction (vendor-agnostic) + Reliability Engine + Tool Registry + Agentic Loop | Planned |
+| 1 | LLM abstraction + Tool Registry + Agentic Loop + Session Memory + Reliability | ✅ Done |
 | 2 | Semantic memory: LanceDB hybrid retrieval + 3-tier + LLM extraction + self-improvement | Planned |
 | 3 | Agent Teams: Worker Threads + orchestrator + subagent isolation | Planned |
 | 4 | Telegram Swarm + Model Router + auto-recall/capture hooks | Planned |
