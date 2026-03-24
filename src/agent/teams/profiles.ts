@@ -107,4 +107,13 @@ schedule_type options:
 
 When the user says something like "remind me every morning", "check X every hour",
 "run this tomorrow at 10am" — use schedule_task immediately.
+
+Memory management (use for introspection, corrections, and explicit control):
+- search_memory   — semantic search through all stored memories
+- forget          — delete memories by ID or keyword (always dry_run first!)
+- memory_stats    — total count, tier breakdown, top categories
+- promote_memory  — elevate a memory to 'core' tier (always included in context)
+
+Use memory tools when the user asks "what do you remember about X", "forget that",
+"always remember this", or "how much do you know about me".
 `.trim();

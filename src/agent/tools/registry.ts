@@ -7,6 +7,7 @@ import { bashTool } from './bash.js';
 import { readFileTool, writeFileTool, listDirTool, grepFilesTool } from './files.js';
 import { webSearchTool, fetchUrlTool } from './web.js';
 import { scheduleTaskTool, listTasksTool, cancelTaskTool, resumeTaskTool } from './scheduler.js';
+import { searchMemoryTool, forgetTool, memoryStatsTool, promoteMemoryTool } from './memory.js';
 
 const registry = new Map<string, Tool>();
 
@@ -26,6 +27,10 @@ register(scheduleTaskTool);
 register(listTasksTool);
 register(cancelTaskTool);
 register(resumeTaskTool);
+register(searchMemoryTool);
+register(forgetTool);
+register(memoryStatsTool);
+register(promoteMemoryTool);
 
 export function getToolByName(name: string): Tool | undefined {
   return registry.get(name);
