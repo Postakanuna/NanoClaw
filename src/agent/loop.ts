@@ -21,6 +21,7 @@ import {
   readForPrompt,
   recallMemories,
 } from '../memory/index.js';
+import { COORDINATOR_TOOL_GUIDE, makeSpawnTool } from './teams/index.js';
 import {
   buildRetryMessage,
   checkLoopGuard,
@@ -46,8 +47,11 @@ function buildSystemPrompt(
   config: AgentConfig,
   memoryContext: string | null,
   selfImprovementContext: string | null,
+  teamEnabled: boolean,
 ): string {
   const name = config.assistantName ?? 'Andy';
+  const depth = config.depth ?? 0;
+
   const parts: string[] = [
     `You are ${name}, a helpful AI assistant with access to tools.`,
     `You can run shell commands, read/write files, and search the filesystem.`,
@@ -55,6 +59,10 @@ function buildSystemPrompt(
     `When you have completed the task and have a final answer for the user, respond with plain text (no tool calls).`,
     `Today's date: ${new Date().toISOString().split('T')[0]}`,
   ];
+
+  if (teamEnabled && depth === 0) {
+    parts.push('\n' + COORDINATOR_TOOL_GUIDE);
+  }
 
   if (config.systemPrompt) {
     parts.push('\n' + config.systemPrompt);
@@ -106,7 +114,15 @@ export async function runAgentLoop(
   userMessage: string,
 ): Promise<AgentResult> {
   const maxSteps = config.maxSteps ?? DEFAULT_MAX_STEPS;
-  const { provider, tools, groupFolder, chatJid } = config;
+  const { provider, groupFolder, chatJid } = config;
+  const depth = config.depth ?? 0;
+
+  // ── Team tools injection (coordinator only) ─────────────────────────────────
+  const spawnTool = depth === 0
+    ? makeSpawnTool(config, (msg, cfg) => runAgentLoop(cfg, msg))
+    : null;
+  const tools = spawnTool ? [...config.tools, spawnTool] : config.tools;
+  const teamEnabled = spawnTool !== null;
 
   const toolMap = new Map<string, Tool>(tools.map((t) => [t.name, t]));
   const knownToolNames = new Set(toolMap.keys());
@@ -125,7 +141,7 @@ export async function runAgentLoop(
   // ── System prompt ──────────────────────────────────────────────────────────
   const systemMsg: Message = {
     role: 'system',
-    content: buildSystemPrompt(config, memoryContext, selfImprovementContext),
+    content: buildSystemPrompt(config, memoryContext, selfImprovementContext, teamEnabled),
   };
 
   // ── Append user message ────────────────────────────────────────────────────

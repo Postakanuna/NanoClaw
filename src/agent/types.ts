@@ -96,6 +96,8 @@ export interface AgentConfig {
   sessionId: string;
   systemPrompt?: string;
   assistantName?: string;
+  /** Recursion depth. 0 = coordinator (can spawn agents). 1+ = sub-agent (cannot spawn). */
+  depth?: number;
 }
 
 export interface AgentResult {
