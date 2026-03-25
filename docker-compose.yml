@@ -1,0 +1,19 @@
+services:
+  nanoclaw:
+    build: .
+    container_name: nanoclaw-andy
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./store:/app/store
+      - ./data:/app/data
+      - ./groups:/app/groups
+      - model-cache:/root/.cache/huggingface
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  model-cache:

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+store/
+data/
+logs/
+.git/
+.env
+*.keys.json
+.nanoclaw/
+.local/
+.cache/
+.agents/
+.replit
+.upm/
