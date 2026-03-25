@@ -1,0 +1,35 @@
+[3/4] Restarting container...
+[+] up 3/3
+ ✔️ Network nanoclaw_default    Created                                                                             0.2s
+ ✔️ Volume nanoclaw_model-cache Created                                                                             0.0s
+ ✔️ Container nanoclaw-andy     Started                                                                             0.9s
+
+[4/4] Done! Container status:
+NAME            IMAGE               COMMAND                  SERVICE    CREATED        STATUS                  PORTS
+nanoclaw-andy   nanoclaw-nanoclaw   "docker-entrypoint.s…"   nanoclaw   1 second ago   Up Less than a second   
+
+--- Logs (last 30 lines, Ctrl+C to exit) ---
+nanoclaw-andy  | 
+nanoclaw-andy  | ╔════════════════════════════════════════════════════════════════╗
+nanoclaw-andy  | ║  DEV MODE: Docker check skipped                                ║
+nanoclaw-andy  | ║                                                                ║
+nanoclaw-andy  | ║  Agents will run directly in the host process (no isolation).  ║
+nanoclaw-andy  | ║  Set DEV_MODE=false and install Docker for production use.     ║
+nanoclaw-andy  | ╚════════════════════════════════════════════════════════════════╝
+nanoclaw-andy  | 
+nanoclaw-andy  | [16:59:05.475] INFO (1): [embeddings] Loading all-MiniLM-L6-v2 (first run may download ~23 MB)…
+nanoclaw-andy  | [16:59:05.494] WARN (1): DEV_MODE enabled — container runtime check skipped
+nanoclaw-andy  | [16:59:05.500] INFO (1): Database initialized
+nanoclaw-andy  | [16:59:05.501] INFO (1): State loaded
+nanoclaw-andy  |     groupCount: 1
+nanoclaw-andy  | [16:59:05.507] INFO (1): Credential proxy started
+nanoclaw-andy  |     port: 3001
+nanoclaw-andy  |     host: "0.0.0.0"
+nanoclaw-andy  |     authMode: "oauth"
+nanoclaw-andy  | [16:59:05.508] WARN (1): Channel installed but credentials missing — skipping. Check .env or re-run the channel skill.
+nanoclaw-andy  |     channel: "telegram"
+nanoclaw-andy  | [16:59:05.508] WARN (1): DEV MODE: No channels connected. The service is running but cannot receive messages until a channel is configured. Add a channel (e.g. Telegram, Slack) via the appropriate skill.
+nanoclaw-andy  | [16:59:05.508] INFO (1): Scheduler loop started
+nanoclaw-andy  | [16:59:05.510] INFO (1): IPC watcher started (per-group namespaces)
+nanoclaw-andy  | [16:59:05.510] INFO (1): NanoClaw running (trigger: @Andy)
+nanoclaw-andy  | [16:59:09.002] INFO (1): [embeddings] Model ready
