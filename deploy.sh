@@ -15,10 +15,10 @@ echo ""
 
 cd "$REPO_DIR"
 
-if [ ! -f .env ]; then
-    echo -e "${RED}ERROR: .env file not found!${NC}"
-    echo "Copy .env.example to .env and fill in the values:"
-    echo "  cp .env.example .env && nano .env"
+if [ ! -f .env.secrets ]; then
+    echo -e "${RED}ERROR: .env.secrets not found!${NC}"
+    echo "Создай файл с токенами:"
+    echo "  cp .env.secrets.example .env.secrets && nano .env.secrets"
     exit 1
 fi
 

@@ -3,7 +3,9 @@ services:
     build: .
     container_name: nanoclaw-andy
     restart: unless-stopped
-    env_file: .env
+    env_file:
+      - .env
+      - .env.secrets
     volumes:
       - ./store:/app/store
       - ./data:/app/data
