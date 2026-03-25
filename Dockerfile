@@ -31,6 +31,7 @@ WORKDIR /app
 
 COPY package*.json ./
 
+ENV HUSKY=0
 RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
