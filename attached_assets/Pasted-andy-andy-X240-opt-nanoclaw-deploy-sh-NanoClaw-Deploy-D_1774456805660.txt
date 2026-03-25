@@ -1,0 +1,71 @@
+andy@andy-X240:/opt/nanoclaw$ ./deploy.sh
+=== NanoClaw Deploy ===
+Dir: /opt/nanoclaw
+
+[1/4] Pulling latest changes from GitHub...
+Из https://github.com/Postakanuna/NanoClaw
+ * branch            main       -> FETCH_HEAD
+Уже актуально.
+
+[2/4] Building Docker image...
+[+] Building 18.7s (17/21)                                                                                                                                              
+ => [internal] load local bake definitions                                                                                                                         0.0s
+ => => reading from stdin 488B                                                                                                                                     0.0s
+ => [internal] load build definition from Dockerfile                                                                                                               0.1s
+ => => transferring dockerfile: 789B                                                                                                                               0.0s
+ => [internal] load metadata for docker.io/library/node:20-slim                                                                                                    1.0s
+ => [internal] load .dockerignore                                                                                                                                  0.1s
+ => => transferring context: 152B                                                                                                                                  0.0s
+ => [internal] load build context                                                                                                                                  0.1s
+ => => transferring context: 2.90kB                                                                                                                                0.0s
+ => [builder 1/8] FROM docker.io/library/node:20-slim@sha256:1e85773c98c31d4fe5b545e4cb17379e617b348832fb3738b22a08f68dec30f3                                      0.0s
+ => CACHED [builder 2/8] RUN apt-get update && apt-get install -y     python3     make     g++     && rm -rf /var/lib/apt/lists/*                                  0.0s
+ => CACHED [builder 3/8] WORKDIR /app                                                                                                                              0.0s
+ => CACHED [builder 4/8] COPY package*.json ./                                                                                                                     0.0s
+ => CACHED [builder 5/8] RUN npm ci                                                                                                                                0.0s
+ => CACHED [builder 6/8] COPY tsconfig.json ./                                                                                                                     0.0s
+ => CACHED [builder 7/8] COPY src/ ./src/                                                                                                                          0.0s
+ => CACHED [runtime 2/9] RUN apt-get update && apt-get install -y     python3     make     g++     ca-certificates     curl     && rm -rf /var/lib/apt/lists/*     0.0s
+ => CACHED [runtime 3/9] WORKDIR /app                                                                                                                              0.0s
+ => CACHED [runtime 4/9] COPY package*.json ./                                                                                                                     0.0s
+ => CANCELED [builder 8/8] RUN npm run build                                                                                                                      16.6s
+ => ERROR [runtime 5/9] RUN npm ci --omit=dev                                                                                                                     16.2s
+------                                                                                                                                                                  
+ > [runtime 5/9] RUN npm ci --omit=dev:
+15.03 
+15.03 > nanoclaw@1.2.13 prepare
+15.03 > husky
+15.03 
+15.04 sh: 1: husky: not found
+15.05 npm error code 127
+15.05 npm error path /app
+15.05 npm error command failed
+15.05 npm error command sh -c husky
+15.06 npm notice
+15.06 npm notice New major version of npm available! 10.8.2 -> 11.12.0
+15.06 npm notice Changelog: https://github.com/npm/cli/releases/tag/v11.12.0
+15.06 npm notice To update run: npm install -g npm@11.12.0
+15.06 npm notice
+15.06 npm error A complete log of this run can be found in: /root/.npm/_logs/2026-03-25T16_34_35_093Z-debug-0.log
+------
+[+] build 0/1
+ ⠙ Image nanoclaw-nanoclaw Building                                                                                                                                19.0s
+Dockerfile:34
+
+--------------------
+
+  32 |     COPY package*.json ./
+
+  33 |     
+
+  34 | >>> RUN npm ci --omit=dev
+
+  35 |     
+
+  36 |     COPY --from=builder /app/dist ./dist
+
+--------------------
+
+failed to solve: process "/bin/sh -c npm ci --omit=dev" did not complete successfully: exit code: 127
+
+andy@andy-X240:/opt/nanoclaw$ 
