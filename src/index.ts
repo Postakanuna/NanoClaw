@@ -65,6 +65,7 @@ import { logger } from './logger.js';
 import { logManifest, writeManifest } from './agent-manifest.js';
 import { startHealthServer } from './health-server.js';
 import { initEventSink } from './agent/event-sink.js';
+import { startDashboardServer } from './dashboard/server.js';
 
 // Re-export for backwards compatibility during refactor
 export { escapeXml, formatMessages } from './router.js';
@@ -482,6 +483,7 @@ async function main(): Promise<void> {
   ensureContainerSystemRunning();
   initDatabase();
   initEventSink();
+  startDashboardServer();
   logger.info('Database initialized');
   loadState();
   restoreRemoteControl();

@@ -1,0 +1,394 @@
+/**
+ * Dashboard REST API — Этап 8
+ *
+ * Routes:
+ *   GET  /api/agent            — this agent's manifest + extended stats
+ *   GET  /api/tasks            — list task summaries (?group=&outcome=&limit=&offset=)
+ *   GET  /api/tasks/:id        — task case: summary + events + annotations
+ *   GET  /api/tasks/:id/events — raw events for replay
+ *   GET  /api/memories         — agent memories (?search=&tier=&limit=)
+ *   GET  /api/stats            — aggregate metrics (?days=7)
+ *   POST /api/annotations      — save operator annotation
+ *
+ * All responses: application/json, CORS *.
+ * Read-only endpoints cached 5s in memory to reduce SQLite pressure.
+ */
+
+import http from 'http';
+import {
+  getAllMemories,
+  getAllTaskSummaries,
+  getAnnotations,
+  getTaskEvents,
+  getTaskSummaries,
+  getTaskSummary,
+  insertAnnotation,
+  TaskSummaryRow,
+} from '../db.js';
+import { getManifest } from '../agent-manifest.js';
+import { getSseClientCount } from './sse.js';
+import { logger } from '../logger.js';
+
+// ============================================================================
+// Simple 5-second in-memory cache
+// ============================================================================
+
+interface CacheEntry {
+  ts: number;
+  data: unknown;
+}
+
+const cache = new Map<string, CacheEntry>();
+const CACHE_TTL = 5_000;
+
+function cached<T>(key: string, fn: () => T): T {
+  const entry = cache.get(key);
+  if (entry && Date.now() - entry.ts < CACHE_TTL) return entry.data as T;
+  const data = fn();
+  cache.set(key, { ts: Date.now(), data });
+  return data;
+}
+
+// ============================================================================
+// Response helpers
+// ============================================================================
+
+function json(res: http.ServerResponse, data: unknown, status = 200): void {
+  const body = JSON.stringify(data, null, 2);
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+  });
+  res.end(body);
+}
+
+function notFound(res: http.ServerResponse, msg = 'not found'): void {
+  json(res, { error: msg }, 404);
+}
+
+function badRequest(res: http.ServerResponse, msg: string): void {
+  json(res, { error: msg }, 400);
+}
+
+function parseBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      try { resolve(JSON.parse(body || '{}')); }
+      catch { reject(new Error('invalid JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+// ============================================================================
+// Route matching
+// ============================================================================
+
+interface Route {
+  method: string;
+  pattern: RegExp;
+  params: string[];
+  handler: (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    params: Record<string, string>,
+    query: URLSearchParams,
+  ) => Promise<void> | void;
+}
+
+const routes: Route[] = [];
+
+function route(
+  method: string,
+  path: string,
+  handler: Route['handler'],
+): void {
+  // Convert /api/tasks/:id/events → regex + param names
+  const params: string[] = [];
+  const pattern = new RegExp(
+    '^' + path.replace(/:([^/]+)/g, (_, name) => { params.push(name); return '([^/]+)'; }) + '$',
+  );
+  routes.push({ method, pattern, params, handler });
+}
+
+// ============================================================================
+// Route definitions
+// ============================================================================
+
+// GET /api/agent — this agent's manifest + live metrics
+route('GET', '/api/agent', (_req, res) => {
+  const manifest = getManifest();
+  json(res, { ...manifest, sse_clients: getSseClientCount() });
+});
+
+// GET /api/tasks — list with pagination
+route('GET', '/api/tasks', (_req, res, _params, query) => {
+  const limit  = Math.min(parseInt(query.get('limit') ?? '50', 10), 200);
+  const offset = parseInt(query.get('offset') ?? '0', 10);
+  const group  = query.get('group') ?? '';
+  const outcome = query.get('outcome') ?? undefined;
+
+  const rows = cached(`tasks:${group}:${outcome}:${limit}:${offset}`, () =>
+    group
+      ? getTaskSummaries(group, limit, offset, outcome)
+      : getAllTaskSummaries(limit, offset),
+  );
+
+  json(res, { total: rows.length, offset, limit, items: rows.map(summarizeRow) });
+});
+
+// GET /api/tasks/:id — full task case
+route('GET', '/api/tasks/:id', (_req, res, params) => {
+  const summary = getTaskSummary(params.id);
+  if (!summary) return notFound(res, `task ${params.id} not found`);
+
+  const events = cached(`events:${params.id}`, () => getTaskEvents(params.id));
+  const annotations = getAnnotations(params.id);
+
+  json(res, {
+    summary: summarizeRow(summary),
+    events: events.map(parseEventRow),
+    annotations,
+    children: [], // sub-agent children fetched separately
+  });
+});
+
+// GET /api/tasks/:id/events — just the events (for replay)
+route('GET', '/api/tasks/:id/events', (_req, res, params) => {
+  const events = cached(`events:${params.id}`, () => getTaskEvents(params.id));
+  if (events.length === 0) {
+    const summary = getTaskSummary(params.id);
+    if (!summary) return notFound(res, `task ${params.id} not found`);
+  }
+  json(res, { task_id: params.id, events: events.map(parseEventRow) });
+});
+
+// GET /api/memories — memories with optional search + tier filter
+route('GET', '/api/memories', (_req, res, _params, query) => {
+  const search = (query.get('search') ?? '').toLowerCase();
+  const tier   = query.get('tier') ?? undefined;
+  const limit  = Math.min(parseInt(query.get('limit') ?? '100', 10), 500);
+  const userId = query.get('user') ?? '';
+
+  const all = cached(`memories:all`, () => getAllMemories(limit * 5));
+
+  let filtered = all;
+  if (search) {
+    filtered = filtered.filter(m => m.content.toLowerCase().includes(search));
+  }
+  if (tier) {
+    filtered = filtered.filter(m => m.tier === tier);
+  }
+
+  json(res, {
+    total: filtered.length,
+    items: filtered.slice(0, limit).map(m => ({
+      id: m.id,
+      content: m.content,
+      category: m.category,
+      tier: m.tier,
+      importance: m.importance,
+      access_count: m.access_count,
+      created_at: m.created_at,
+      accessed_at: m.accessed_at,
+      source_task_id: (m as any).source_task_id ?? null,
+    })),
+  });
+});
+
+// GET /api/stats — aggregate metrics
+route('GET', '/api/stats', (_req, res, _params, query) => {
+  const days = parseInt(query.get('days') ?? '7', 10);
+  const since = Date.now() - days * 24 * 3600 * 1000;
+
+  const stats = cached(`stats:${days}`, () => {
+    const all = getAllTaskSummaries(1000, 0);
+    const recent = all.filter(r => r.started_at >= since);
+
+    const total = recent.length;
+    const success = recent.filter(r => r.outcome === 'success').length;
+    const errors = recent.filter(r => r.outcome === 'error').length;
+    const limits = recent.filter(r => r.outcome === 'limit_reached').length;
+
+    const avgDuration = total > 0
+      ? Math.round(recent.reduce((s, r) => s + (r.duration_ms ?? 0), 0) / total)
+      : 0;
+    const avgSteps = total > 0
+      ? Math.round(recent.reduce((s, r) => s + r.steps_count, 0) / total)
+      : 0;
+    const avgTokens = total > 0
+      ? Math.round(recent.reduce((s, r) => s + r.tokens_est, 0) / total)
+      : 0;
+
+    // Tool usage frequency
+    const toolCounts: Record<string, number> = {};
+    for (const r of recent) {
+      try {
+        const tools: string[] = JSON.parse(r.tools_used || '[]');
+        for (const t of tools) { toolCounts[t] = (toolCounts[t] ?? 0) + 1; }
+      } catch { /* skip malformed */ }
+    }
+    const topTools = Object.entries(toolCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([tool, count]) => ({ tool, count }));
+
+    // Error type breakdown
+    const errorTypes: Record<string, number> = {};
+    for (const r of recent) {
+      try {
+        const errs: Array<{ type: string }> = JSON.parse(r.errors || '[]');
+        for (const e of errs) { errorTypes[e.type] = (errorTypes[e.type] ?? 0) + 1; }
+      } catch { /* skip */ }
+    }
+
+    // Model routing
+    const totalLlmCalls = recent.reduce((s, r) => s + r.model_fast + r.model_powerful, 0);
+    const fastCalls = recent.reduce((s, r) => s + r.model_fast, 0);
+
+    return {
+      period_days: days,
+      total_tasks: total,
+      outcomes: { success, errors, limits },
+      success_rate: total > 0 ? Math.round((success / total) * 1000) / 10 : 0,
+      avg_duration_ms: avgDuration,
+      avg_steps: avgSteps,
+      avg_tokens: avgTokens,
+      top_tools: topTools,
+      error_types: errorTypes,
+      model_routing: {
+        total_llm_calls: totalLlmCalls,
+        fast_pct: totalLlmCalls > 0
+          ? Math.round((fastCalls / totalLlmCalls) * 1000) / 10
+          : 0,
+      },
+    };
+  });
+
+  json(res, stats);
+});
+
+// POST /api/annotations — save an operator annotation
+route('POST', '/api/annotations', async (req, res) => {
+  let body: Record<string, unknown>;
+  try {
+    body = await parseBody(req);
+  } catch {
+    return badRequest(res, 'invalid JSON body');
+  }
+
+  const { task_id, text, tag, event_seq } = body;
+
+  if (!task_id || typeof task_id !== 'string') return badRequest(res, 'task_id required');
+  if (!text || typeof text !== 'string') return badRequest(res, 'text required');
+
+  const summary = getTaskSummary(task_id);
+  if (!summary) return notFound(res, `task ${task_id} not found`);
+
+  insertAnnotation(
+    task_id,
+    text,
+    typeof tag === 'string' ? tag : undefined,
+    typeof event_seq === 'number' ? event_seq : undefined,
+  );
+
+  // Invalidate cache
+  cache.delete(`events:${task_id}`);
+
+  json(res, { ok: true, task_id });
+});
+
+// ============================================================================
+// Data shape helpers
+// ============================================================================
+
+function summarizeRow(r: TaskSummaryRow) {
+  return {
+    task_id: r.task_id,
+    parent_task_id: r.parent_task_id,
+    group_id: r.group_id,
+    depth: r.depth,
+    started_at: r.started_at,
+    finished_at: r.finished_at,
+    duration_ms: r.duration_ms,
+    goal: r.goal,
+    outcome: r.outcome,
+    steps_count: r.steps_count,
+    tools_used: tryParse<string[]>(r.tools_used, []),
+    retries: r.retries,
+    errors: tryParse<unknown[]>(r.errors, []),
+    tokens_est: r.tokens_est,
+    model_fast: r.model_fast,
+    model_powerful: r.model_powerful,
+    memory_used: r.memory_used,
+    config_snapshot: tryParse<Record<string, unknown>>(r.config_snapshot, {}),
+  };
+}
+
+function parseEventRow(row: { id: number; task_id: string; group_id: string; seq: number; group_seq: string; ts: number; type: string; importance: string; payload: string }) {
+  return {
+    id: row.id,
+    task_id: row.task_id,
+    seq: row.seq,
+    group_seq: row.group_seq,
+    ts: row.ts,
+    type: row.type,
+    importance: row.importance,
+    payload: tryParse<Record<string, unknown>>(row.payload, {}),
+  };
+}
+
+function tryParse<T>(s: string, fallback: T): T {
+  try { return JSON.parse(s) as T; }
+  catch { return fallback; }
+}
+
+// ============================================================================
+// Main request handler (called by server.ts)
+// ============================================================================
+
+export function handleApiRequest(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+): boolean {
+  // OPTIONS preflight
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+    });
+    res.end();
+    return true;
+  }
+
+  const rawUrl = req.url ?? '/';
+  const qPos = rawUrl.indexOf('?');
+  const pathname = qPos >= 0 ? rawUrl.slice(0, qPos) : rawUrl;
+  const query = new URLSearchParams(qPos >= 0 ? rawUrl.slice(qPos + 1) : '');
+
+  if (!pathname.startsWith('/api/')) return false;
+
+  const method = req.method ?? 'GET';
+
+  for (const r of routes) {
+    if (r.method !== method) continue;
+    const match = pathname.match(r.pattern);
+    if (!match) continue;
+
+    const params: Record<string, string> = {};
+    r.params.forEach((name, i) => { params[name] = decodeURIComponent(match[i + 1]); });
+
+    Promise.resolve(r.handler(req, res, params, query)).catch((err) => {
+      logger.warn({ err, pathname }, '[api] handler error');
+      if (!res.headersSent) json(res, { error: 'internal error' }, 500);
+    });
+    return true;
+  }
+
+  json(res, { error: 'api route not found' }, 404);
+  return true;
+}

@@ -864,6 +864,14 @@ export function deleteMemory(id: string): void {
   db.prepare(`DELETE FROM agent_memories WHERE id = ?`).run(id);
 }
 
+export function getAllMemories(limit = 500): AgentMemory[] {
+  return db.prepare(`
+    SELECT * FROM agent_memories
+    ORDER BY importance DESC, access_count DESC, created_at DESC
+    LIMIT ?
+  `).all(limit) as AgentMemory[];
+}
+
 export function countMemoriesByUser(userId: string): number {
   const row = db.prepare(`
     SELECT COUNT(*) as cnt FROM agent_memories WHERE user_id = ?
