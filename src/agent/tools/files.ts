@@ -10,7 +10,8 @@ import { exec } from 'child_process';
 import { Tool, ToolContext } from '../types.js';
 import { logger } from '../../logger.js';
 
-const MAX_READ = 50_000; // chars
+// 6 000 chars ≈ 1 500 tokens. Agent can paginate with offset/limit for larger files.
+const MAX_READ = 6_000; // chars
 
 function resolveSafe(workDir: string, filePath: string): string {
   const resolved = path.resolve(workDir, filePath);

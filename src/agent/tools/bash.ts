@@ -13,7 +13,9 @@ import { exec } from 'child_process';
 import { Tool, ToolContext } from '../types.js';
 import { logger } from '../../logger.js';
 
-const MAX_OUTPUT = 20_000; // characters
+// Keep output small enough to not flood the LLM context window.
+// 4 000 chars ≈ 1 000 tokens — plenty for diagnostics, safe for 8 K-context models.
+const MAX_OUTPUT = 4_000; // characters
 
 const BLOCKED_PATTERNS = [
   /\brm\s+-rf\s+\/\b/,        // rm -rf /

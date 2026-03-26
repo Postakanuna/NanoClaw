@@ -240,10 +240,10 @@ export const fetchUrlTool: Tool = {
       },
       max_chars: {
         type: 'number',
-        description: 'Maximum characters to return (default: 6000, max: 15000).',
-        default: 6000,
+        description: 'Maximum characters to return (default: 3000, max: 8000).',
+        default: 3000,
         minimum: 500,
-        maximum: 15000,
+        maximum: 8000,
       },
     },
     required: ['url'],
@@ -251,7 +251,7 @@ export const fetchUrlTool: Tool = {
 
   async execute(args): Promise<string> {
     const url = args.url as string;
-    const maxChars = Math.min(Number(args.max_chars ?? 6000), 15000);
+    const maxChars = Math.min(Number(args.max_chars ?? 3000), 8000);
 
     // Basic URL validation
     let parsed: URL;
