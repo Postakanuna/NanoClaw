@@ -190,21 +190,32 @@ function serveStatic(url: string, res: http.ServerResponse): void {
 // Public: start dashboard server
 // ============================================================================
 
+function bindServer(port: number, label: string): void {
+  const server = http.createServer(handleRequest);
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      logger.warn({ port }, `[dashboard] ${label} port in use — skipped`);
+    } else {
+      logger.warn({ err }, `[dashboard] ${label} server error`);
+    }
+  });
+  server.listen(port, '0.0.0.0', () => {
+    logger.info({ port }, `[dashboard] ${label} listening`);
+  });
+}
+
 export function startDashboardServer(): void {
   initSse();
 
-  const port = parseInt(process.env.DASHBOARD_PORT ?? String(DEFAULT_PORT), 10);
-  const server = http.createServer(handleRequest);
+  // Primary port: 5000 (Replit preview pane in dev)
+  const primary = parseInt(process.env.DASHBOARD_PORT ?? String(DEFAULT_PORT), 10);
+  bindServer(primary, 'primary');
 
-  server.on('error', (err: NodeJS.ErrnoException) => {
-    if (err.code === 'EADDRINUSE') {
-      logger.warn({ port }, '[dashboard] port in use — dashboard server not started');
-    } else {
-      logger.warn({ err }, '[dashboard] server error');
-    }
-  });
-
-  server.listen(port, '0.0.0.0', () => {
-    logger.info({ port }, '[dashboard] server listening');
-  });
+  // Secondary port: 3001 → mapped to externalPort 80 in Replit deployment.
+  // In DEV_MODE the credential proxy is not started, so port 3001 is free.
+  // On a laptop with Docker (DEV_MODE=false) the proxy occupies 3001 — error is silently ignored.
+  const DEPLOY_PORT = 3001;
+  if (primary !== DEPLOY_PORT) {
+    bindServer(DEPLOY_PORT, 'deployment');
+  }
 }
