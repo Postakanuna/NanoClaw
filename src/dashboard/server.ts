@@ -159,8 +159,11 @@ function serveStatic(url: string, res: http.ServerResponse): void {
   const safePath = pathname.replace(/\.\./g, '').replace(/\/+/g, '/');
   let filePath = path.join(DIST_DIR, safePath);
 
-  // SPA fallback: serve index.html for unknown paths
+  const isAsset = safePath.startsWith('/assets/');
+
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    // SPA fallback only for non-asset paths (assets 404 cleanly)
+    if (isAsset) { res.writeHead(404); res.end('Not found'); return; }
     filePath = path.join(DIST_DIR, 'index.html');
   }
 
@@ -170,10 +173,13 @@ function serveStatic(url: string, res: http.ServerResponse): void {
 
   const ext = path.extname(filePath);
   const mime = MIME[ext] ?? 'application/octet-stream';
+  // index.html must not be cached — hashed assets (JS/CSS) can be cached long-term
+  const isHtml = ext === '.html' || ext === '';
+  const cacheControl = isHtml ? 'no-store' : 'public, max-age=31536000, immutable';
 
   try {
     const data = fs.readFileSync(filePath);
-    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=3600' });
+    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': cacheControl });
     res.end(data);
   } catch {
     res.writeHead(500); res.end('Read error');

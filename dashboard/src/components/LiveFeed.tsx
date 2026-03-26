@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState } from 'react';
+import './LiveFeed.css';
+
+interface FeedEvent {
+  id: number;
+  ts: string;
+  type: string;
+  task_id?: string;
+  payload: Record<string, unknown>;
+  raw: string;
+}
+
+const EVENT_COLORS: Record<string, string> = {
+  'task:start':   'var(--accent)',
+  'task:finish':  'var(--green)',
+  'llm:call':     'var(--purple)',
+  'tool:call':    'var(--yellow)',
+  'tool:result':  'var(--orange)',
+  'memory:recall':'var(--accent)',
+  'decision':     'var(--purple)',
+  'error':        'var(--red)',
+  'agent:spawn':  'var(--orange)',
+  'agent:result': 'var(--green)',
+  'skill:inject': 'var(--text-muted)',
+};
+
+function shortPayload(type: string, payload: Record<string, unknown>): string {
+  switch (type) {
+    case 'task:start':   return `trigger: ${String(payload.trigger ?? '').slice(0, 40)}`;
+    case 'task:finish':  return `outcome: ${payload.outcome} | ${payload.duration_ms}ms`;
+    case 'llm:call':     return `model: ${String(payload.model ?? '').split('/').pop()} | tokens: ${payload.tokens}`;
+    case 'tool:call':    return `${payload.tool}(${JSON.stringify(payload.args ?? {}).slice(0, 50)})`;
+    case 'tool:result':  return `${payload.tool} → ${String(payload.result ?? '').slice(0, 50)}`;
+    case 'memory:recall':return `${payload.count} memories for ${payload.user_id}`;
+    case 'decision':     return String(payload.reason ?? '').slice(0, 60);
+    case 'error':        return String(payload.message ?? '').slice(0, 60);
+    case 'agent:spawn':  return `spawning sub-agent for ${payload.task_id}`;
+    case 'agent:result': return `sub-agent done: ${payload.outcome}`;
+    case 'skill:inject': return `injected: ${payload.skill_name}`;
+    default:             return JSON.stringify(payload).slice(0, 60);
+  }
+}
+
+function timeFmt(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString('en-GB', { hour12: false });
+  } catch {
+    return iso;
+  }
+}
+
+export default function LiveFeed() {
+  const [events, setEvents] = useState<FeedEvent[]>([]);
+  const [connected, setConnected] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const counter = useRef(0);
+  const pausedRef = useRef(false);
+  const bufferRef = useRef<FeedEvent[]>([]);
+
+  pausedRef.current = paused;
+
+  useEffect(() => {
+    let es: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout>;
+
+    function connect() {
+      es = new EventSource('/api/events');
+
+      es.onopen = () => setConnected(true);
+
+      es.onmessage = (e: MessageEvent) => {
+        try {
+          const data = JSON.parse(e.data as string) as { type: string; task_id?: string; ts?: string; payload?: Record<string, unknown> };
+          const evt: FeedEvent = {
+            id: ++counter.current,
+            ts: data.ts ?? new Date().toISOString(),
+            type: data.type,
+            task_id: data.task_id,
+            payload: data.payload ?? {},
+            raw: e.data as string,
+          };
+          if (pausedRef.current) {
+            bufferRef.current.push(evt);
+          } else {
+            setEvents(prev => [evt, ...prev].slice(0, 200));
+          }
+        } catch {
+          /* ignore malformed */
+        }
+      };
+
+      es.onerror = () => {
+        setConnected(false);
+        es?.close();
+        retryTimer = setTimeout(connect, 3000);
+      };
+    }
+
+    connect();
+    return () => {
+      es?.close();
+      clearTimeout(retryTimer);
+    };
+  }, []);
+
+  const resume = () => {
+    setPaused(false);
+    if (bufferRef.current.length > 0) {
+      setEvents(prev => [...bufferRef.current.reverse(), ...prev].slice(0, 200));
+      bufferRef.current = [];
+    }
+  };
+
+  return (
+    <div className="live-feed">
+      <div className="lf-header">
+        <span className="lf-title">Live Events</span>
+        <div className="lf-header-right">
+          <span className={`lf-status ${connected ? 'ok' : 'err'}`}>
+            {connected ? '● SSE' : '○ reconnecting'}
+          </span>
+          <button
+            className={`lf-pause-btn ${paused ? 'paused' : ''}`}
+            onClick={() => paused ? resume() : setPaused(true)}
+          >
+            {paused ? `▶ resume (${bufferRef.current.length})` : '⏸ pause'}
+          </button>
+          <button className="lf-clear-btn" onClick={() => setEvents([])}>✕ clear</button>
+        </div>
+      </div>
+
+      <div className="lf-body">
+        {events.length === 0 && (
+          <div className="lf-empty">
+            {connected ? 'Waiting for events…' : 'Connecting to event stream…'}
+          </div>
+        )}
+        {events.map(ev => (
+          <div key={ev.id} className="lf-row">
+            <span className="lf-time">{timeFmt(ev.ts)}</span>
+            <span className="lf-type" style={{ color: EVENT_COLORS[ev.type] ?? 'var(--text-muted)' }}>
+              {ev.type}
+            </span>
+            {ev.task_id && (
+              <span className="lf-task">{ev.task_id.slice(0, 16)}</span>
+            )}
+            <span className="lf-desc">{shortPayload(ev.type, ev.payload)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
