@@ -28,6 +28,7 @@ import {
 import { getManifest } from '../agent-manifest.js';
 import { getSseClientCount } from './sse.js';
 import { logger } from '../logger.js';
+import { agentBus, AgentEvent } from '../agent/events.js';
 
 // ============================================================================
 // Simple 5-second in-memory cache
@@ -124,20 +125,28 @@ route('GET', '/api/agent', (_req, res) => {
   json(res, { ...manifest, sse_clients: getSseClientCount() });
 });
 
-// GET /api/tasks — list with pagination
+// GET /api/tasks — list with pagination + optional search/outcome filter
 route('GET', '/api/tasks', (_req, res, _params, query) => {
-  const limit  = Math.min(parseInt(query.get('limit') ?? '50', 10), 200);
-  const offset = parseInt(query.get('offset') ?? '0', 10);
-  const group  = query.get('group') ?? '';
+  const limit   = Math.min(parseInt(query.get('limit') ?? '50', 10), 200);
+  const offset  = parseInt(query.get('offset') ?? '0', 10);
+  const group   = query.get('group') ?? '';
   const outcome = query.get('outcome') ?? undefined;
+  const search  = (query.get('search') ?? '').toLowerCase().trim();
 
-  const rows = cached(`tasks:${group}:${outcome}:${limit}:${offset}`, () =>
+  // Fetch a larger pool when searching so we can filter then paginate
+  const fetchLimit = search ? 1000 : limit;
+  const rows = cached(`tasks:${group}:${outcome}:${fetchLimit}`, () =>
     group
-      ? getTaskSummaries(group, limit, offset, outcome)
-      : getAllTaskSummaries(limit, offset),
+      ? getTaskSummaries(group, fetchLimit, 0, outcome)
+      : getAllTaskSummaries(fetchLimit, 0),
   );
 
-  json(res, { total: rows.length, offset, limit, items: rows.map(summarizeRow) });
+  const filtered = search
+    ? rows.filter(r => (r.goal ?? '').toLowerCase().includes(search))
+    : rows;
+
+  const page = filtered.slice(offset, offset + limit);
+  json(res, { total: filtered.length, offset, limit, items: page.map(summarizeRow) });
 });
 
 // GET /api/tasks/:id — full task case
@@ -270,6 +279,30 @@ route('GET', '/api/stats', (_req, res, _params, query) => {
 
   json(res, stats);
 });
+
+// POST /api/debug/emit — DEV_MODE only: emit a test event to the bus (for UI testing)
+if (process.env.DEV_MODE === 'true') {
+  route('POST', '/api/debug/emit', async (req, res) => {
+    let body: Partial<AgentEvent>;
+    try { body = await parseBody(req) as Partial<AgentEvent>; }
+    catch { return badRequest(res, 'invalid JSON body'); }
+
+    const event: AgentEvent = {
+      type: (body.type as AgentEvent['type']) ?? 'decision',
+      task_id: body.task_id ?? `debug-${Date.now()}`,
+      group_id: body.group_id ?? 'debug',
+      seq: body.seq ?? 0,
+      group_seq: body.group_seq ?? 'step_0',
+      ts: body.ts ?? Date.now(),
+      importance: body.importance ?? 'normal',
+      payload: body.payload ?? {},
+    };
+
+    agentBus.emit('event', event);
+    logger.info({ type: event.type, task_id: event.task_id }, '[dashboard] debug event emitted');
+    json(res, { ok: true, event });
+  });
+}
 
 // POST /api/annotations — save an operator annotation
 route('POST', '/api/annotations', async (req, res) => {

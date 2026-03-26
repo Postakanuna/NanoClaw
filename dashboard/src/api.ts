@@ -39,9 +39,12 @@ export interface TaskSummary {
 export interface TaskEvent {
   id: number;
   task_id: string;
-  event_type: string;
-  ts: string;
-  payload: string;
+  seq: number;
+  group_seq: string;
+  ts: number;
+  type: string;
+  importance: string;
+  payload: Record<string, unknown>;
 }
 
 export interface MemoryItem {
@@ -68,9 +71,19 @@ export interface Stats {
   model_routing: { total_llm_calls: number; fast_pct: number };
 }
 
-export interface TaskDetail extends TaskSummary {
+export interface TaskAnnotation {
+  id: number;
+  task_id: string;
+  text: string;
+  tag: string | null;
+  created_at: number;
+}
+
+export interface TaskDetail {
+  summary: TaskSummary;
   events: TaskEvent[];
-  annotations: { id: number; text: string; tag: string | null; created_at: string }[];
+  annotations: TaskAnnotation[];
+  children: TaskSummary[];
 }
 
 export async function fetchAgent(): Promise<AgentInfo> {

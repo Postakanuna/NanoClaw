@@ -3,9 +3,10 @@ import './LiveFeed.css';
 
 interface FeedEvent {
   id: number;
-  ts: string;
+  ts: number; // unix ms
   type: string;
   task_id?: string;
+  group_id?: string;
   payload: Record<string, unknown>;
   raw: string;
 }
@@ -41,11 +42,11 @@ function shortPayload(type: string, payload: Record<string, unknown>): string {
   }
 }
 
-function timeFmt(iso: string): string {
+function timeFmt(ts: number): string {
   try {
-    return new Date(iso).toLocaleTimeString('en-GB', { hour12: false });
+    return new Date(ts).toLocaleTimeString('en-GB', { hour12: false });
   } catch {
-    return iso;
+    return String(ts);
   }
 }
 
@@ -70,12 +71,13 @@ export default function LiveFeed() {
 
       es.onmessage = (e: MessageEvent) => {
         try {
-          const data = JSON.parse(e.data as string) as { type: string; task_id?: string; ts?: string; payload?: Record<string, unknown> };
+          const data = JSON.parse(e.data as string) as { type: string; task_id?: string; group_id?: string; ts?: number; payload?: Record<string, unknown> };
           const evt: FeedEvent = {
             id: ++counter.current,
-            ts: data.ts ?? new Date().toISOString(),
+            ts: data.ts ?? Date.now(),
             type: data.type,
             task_id: data.task_id,
+            group_id: data.group_id,
             payload: data.payload ?? {},
             raw: e.data as string,
           };
