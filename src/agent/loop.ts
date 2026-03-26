@@ -21,6 +21,7 @@ import {
   readForPrompt,
   recallMemories,
 } from '../memory/index.js';
+import { findRelevantSkills } from './skills.js';
 import { COORDINATOR_TOOL_GUIDE, makeSpawnTool } from './teams/index.js';
 import {
   buildRetryMessage,
@@ -48,6 +49,7 @@ function buildSystemPrompt(
   memoryContext: string | null,
   selfImprovementContext: string | null,
   teamEnabled: boolean,
+  skillsContext: string | null,
 ): string {
   const name = config.assistantName ?? 'Andy';
   const depth = config.depth ?? 0;
@@ -74,6 +76,10 @@ function buildSystemPrompt(
 
   if (selfImprovementContext) {
     parts.push('\n' + selfImprovementContext);
+  }
+
+  if (skillsContext) {
+    parts.push('\n' + skillsContext);
   }
 
   return parts.join('\n');
@@ -132,16 +138,17 @@ export async function runAgentLoop(
   const session = new SessionManager(groupFolder, provider.contextWindowTokens);
   let history = session.load();
 
-  // ── Auto-Recall (Этап 2 hybrid memory) ────────────────────────────────────
-  const [memoryContext, selfImprovementContext] = await Promise.all([
+  // ── Auto-Recall (Этап 2 hybrid memory) + Skills ───────────────────────────
+  const [memoryContext, selfImprovementContext, skillsContext] = await Promise.all([
     recallMemories(chatJid, userMessage),
     Promise.resolve(groupFolder ? readForPrompt(groupFolder) : null),
+    findRelevantSkills(userMessage, 2),
   ]);
 
   // ── System prompt ──────────────────────────────────────────────────────────
   const systemMsg: Message = {
     role: 'system',
-    content: buildSystemPrompt(config, memoryContext, selfImprovementContext, teamEnabled),
+    content: buildSystemPrompt(config, memoryContext, selfImprovementContext, teamEnabled, skillsContext),
   };
 
   // ── Append user message ────────────────────────────────────────────────────
