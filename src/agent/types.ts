@@ -98,6 +98,8 @@ export interface AgentConfig {
   assistantName?: string;
   /** Recursion depth. 0 = coordinator (can spawn agents). 1+ = sub-agent (cannot spawn). */
   depth?: number;
+  /** task_id of the parent (coordinator) task — set by spawn-tool for sub-agents. */
+  parentTaskId?: string;
 }
 
 export interface AgentResult {

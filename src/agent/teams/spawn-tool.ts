@@ -8,19 +8,24 @@
  *   - An isolated memory namespace: userId::role
  *   - depth=1 → cannot spawn further agents
  *
- * Usage (by coordinator LLM):
- *   spawn_agent({ role: "coder", task: "Refactor login function in src/auth.ts" })
+ * Этап 7: emits agent:spawn and agent:result events to agentBus.
  */
 
 import { logger } from '../../logger.js';
 import { AgentConfig, AgentResult, Tool } from '../types.js';
+import { agentBus, AgentEvent } from '../events.js';
 import { ROLE_PROFILES, AgentRole } from './profiles.js';
+import { randomUUID } from 'crypto';
 
 type AgentRunner = (userMessage: string, config: AgentConfig) => Promise<AgentResult>;
 
 const SPAWN_TIMEOUT_MS = 5 * 60 * 1000; // 5 min per sub-agent
 
-export function makeSpawnTool(parentConfig: AgentConfig, runner: AgentRunner): Tool {
+export function makeSpawnTool(
+  parentConfig: AgentConfig,
+  parentTaskId: string,
+  runner: AgentRunner,
+): Tool {
   return {
     name: 'spawn_agent',
     description:
@@ -48,7 +53,7 @@ export function makeSpawnTool(parentConfig: AgentConfig, runner: AgentRunner): T
       required: ['role', 'task'],
     },
 
-    async execute(args, ctx): Promise<string> {
+    async execute(args, _ctx): Promise<string> {
       const role = args.role as AgentRole;
       const task = args.task as string;
       const context = (args.context as string | undefined) ?? '';
@@ -58,18 +63,36 @@ export function makeSpawnTool(parentConfig: AgentConfig, runner: AgentRunner): T
         return `Error: unknown role "${role}". Valid roles: researcher, coder, analyst, writer, shell.`;
       }
 
+      const childTaskId = randomUUID();
+      const group_id = parentConfig.groupFolder ?? '';
+
+      // ── agent:spawn event ────────────────────────────────────────────────
+      const spawnEvent: AgentEvent = {
+        type: 'agent:spawn',
+        task_id: parentTaskId,
+        group_id,
+        seq: Date.now(), // approximate; sink sorts by ts
+        group_seq: 'spawn',
+        ts: Date.now(),
+        importance: 'notable',
+        payload: {
+          role,
+          task_preview: task.slice(0, 200),
+          child_task_id: childTaskId,
+        },
+      };
+      agentBus.emit_event(spawnEvent);
+
       // Build sub-agent config
       const subSystemPrompt = [
         profile.systemPromptSuffix,
         context ? `\nContext provided by coordinator:\n${context}` : '',
       ].filter(Boolean).join('\n');
 
-      // Filter parent tools to only those allowed for this role
       const subTools = parentConfig.tools.filter((t) =>
         profile.allowedTools.includes(t.name),
       );
 
-      // Sub-agent memory namespace: userId::role (isolated expertise)
       const subChatJid = `${parentConfig.chatJid}::${role}`;
 
       const subConfig: AgentConfig = {
@@ -82,15 +105,16 @@ export function makeSpawnTool(parentConfig: AgentConfig, runner: AgentRunner): T
         sessionId: `${parentConfig.sessionId}::${role}`,
         systemPrompt: subSystemPrompt,
         assistantName: role.charAt(0).toUpperCase() + role.slice(1),
-        depth: 1, // prevent further spawning
+        depth: 1,
+        parentTaskId,
       };
 
       logger.info(
-        { role, task: task.slice(0, 80), parentChatJid: parentConfig.chatJid },
+        { role, task: task.slice(0, 80), parentChatJid: parentConfig.chatJid, childTaskId },
         '[teams] Spawning sub-agent',
       );
 
-      // Run with timeout guard
+      const spawnStart = Date.now();
       let result: AgentResult;
       try {
         const timeoutPromise = new Promise<AgentResult>((resolve) =>
@@ -101,7 +125,7 @@ export function makeSpawnTool(parentConfig: AgentConfig, runner: AgentRunner): T
                 reply: null,
                 steps: 0,
                 error: 'Sub-agent timed out',
-                task_id: 'timeout',
+                task_id: childTaskId,
                 duration_ms: SPAWN_TIMEOUT_MS,
               }),
             SPAWN_TIMEOUT_MS,
@@ -111,6 +135,26 @@ export function makeSpawnTool(parentConfig: AgentConfig, runner: AgentRunner): T
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         logger.warn({ err, role }, '[teams] Sub-agent threw an error');
+
+        // ── agent:result event (error) ─────────────────────────────────────
+        agentBus.emit_event({
+          type: 'agent:result',
+          task_id: parentTaskId,
+          group_id,
+          seq: Date.now(),
+          group_seq: 'spawn',
+          ts: Date.now(),
+          importance: 'error',
+          payload: {
+            role,
+            child_task_id: childTaskId,
+            status: 'error',
+            steps: 0,
+            duration_ms: Date.now() - spawnStart,
+            error: msg,
+          },
+        });
+
         return `[${role} agent] Error: ${msg}`;
       }
 
@@ -118,6 +162,24 @@ export function makeSpawnTool(parentConfig: AgentConfig, runner: AgentRunner): T
         { role, status: result.status, steps: result.steps },
         '[teams] Sub-agent finished',
       );
+
+      // ── agent:result event ───────────────────────────────────────────────
+      agentBus.emit_event({
+        type: 'agent:result',
+        task_id: parentTaskId,
+        group_id,
+        seq: Date.now(),
+        group_seq: 'spawn',
+        ts: Date.now(),
+        importance: result.status === 'success' ? 'notable' : 'error',
+        payload: {
+          role,
+          child_task_id: childTaskId,
+          status: result.status,
+          steps: result.steps,
+          duration_ms: result.duration_ms,
+        },
+      });
 
       if (result.status === 'error') {
         return `[${role} agent] Failed: ${result.error ?? 'unknown error'}`;

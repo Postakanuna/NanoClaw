@@ -177,6 +177,62 @@ function createSchema(database: Database.Database): void {
   try { database.exec(`ALTER TABLE agent_memories ADD COLUMN embedding TEXT`); } catch { /* exists */ }
   try { database.exec(`ALTER TABLE agent_memories ADD COLUMN tier TEXT DEFAULT 'peripheral'`); } catch { /* exists */ }
   try { database.exec(`ALTER TABLE agent_memories ADD COLUMN fact_key TEXT`); } catch { /* exists */ }
+
+  // Этап 7: Dashboard — event log, task summaries, annotations
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS task_events (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      task_id     TEXT NOT NULL,
+      group_id    TEXT NOT NULL DEFAULT '',
+      seq         INTEGER NOT NULL DEFAULT 0,
+      group_seq   TEXT NOT NULL DEFAULT '',
+      ts          INTEGER NOT NULL,
+      type        TEXT NOT NULL,
+      importance  TEXT NOT NULL DEFAULT 'normal',
+      payload     TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_events_task  ON task_events(task_id, seq);
+    CREATE INDEX IF NOT EXISTS idx_task_events_group ON task_events(group_id, ts DESC);
+    CREATE INDEX IF NOT EXISTS idx_task_events_type  ON task_events(type, ts DESC);
+
+    CREATE TABLE IF NOT EXISTS task_summaries (
+      task_id         TEXT PRIMARY KEY,
+      parent_task_id  TEXT,
+      group_id        TEXT NOT NULL DEFAULT '',
+      depth           INTEGER NOT NULL DEFAULT 0,
+      started_at      INTEGER NOT NULL,
+      finished_at     INTEGER,
+      duration_ms     INTEGER,
+      goal            TEXT NOT NULL DEFAULT '',
+      outcome         TEXT,
+      steps_count     INTEGER DEFAULT 0,
+      tools_used      TEXT DEFAULT '[]',
+      retries         INTEGER DEFAULT 0,
+      errors          TEXT DEFAULT '[]',
+      tokens_est      INTEGER DEFAULT 0,
+      model_fast      INTEGER DEFAULT 0,
+      model_powerful  INTEGER DEFAULT 0,
+      memory_used     INTEGER DEFAULT 0,
+      config_snapshot TEXT DEFAULT '{}'
+    );
+    CREATE INDEX IF NOT EXISTS idx_summaries_group   ON task_summaries(group_id, started_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_summaries_outcome ON task_summaries(outcome);
+    CREATE INDEX IF NOT EXISTS idx_summaries_parent  ON task_summaries(parent_task_id);
+
+    CREATE TABLE IF NOT EXISTS annotations (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      task_id     TEXT NOT NULL,
+      event_seq   INTEGER,
+      text        TEXT NOT NULL,
+      tag         TEXT,
+      created_at  INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_annotations_task ON annotations(task_id);
+  `);
+
+  // Этап 7 migrations: add provenance to memories, error_type to task_run_logs
+  try { database.exec(`ALTER TABLE agent_memories ADD COLUMN source_task_id TEXT`); } catch { /* exists */ }
+  try { database.exec(`ALTER TABLE task_run_logs ADD COLUMN error_type TEXT`); } catch { /* exists */ }
 }
 
 export function initDatabase(): void {
@@ -902,4 +958,177 @@ export function upsertSessionMeta(
       last_compaction = COALESCE(excluded.last_compaction, last_compaction),
       updated_at = excluded.updated_at
   `).run(groupFolder, summary, totalMessages, lastCompaction ?? null, now);
+}
+
+// ============================================================================
+// Task Events — Этап 7 (Dashboard event log)
+// ============================================================================
+
+export interface TaskEventRow {
+  id: number;
+  task_id: string;
+  group_id: string;
+  seq: number;
+  group_seq: string;
+  ts: number;
+  type: string;
+  importance: string;
+  payload: string;
+}
+
+export function insertTaskEvent(
+  task_id: string,
+  group_id: string,
+  seq: number,
+  group_seq: string,
+  ts: number,
+  type: string,
+  importance: string,
+  payload: Record<string, unknown>,
+): void {
+  db.prepare(`
+    INSERT INTO task_events (task_id, group_id, seq, group_seq, ts, type, importance, payload)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(task_id, group_id, seq, group_seq, ts, type, importance, JSON.stringify(payload));
+}
+
+export function getTaskEvents(task_id: string): TaskEventRow[] {
+  return db.prepare(`SELECT * FROM task_events WHERE task_id = ? ORDER BY seq ASC`)
+    .all(task_id) as TaskEventRow[];
+}
+
+export function getRecentTaskEvents(group_id: string, limit = 100): TaskEventRow[] {
+  return db.prepare(`SELECT * FROM task_events WHERE group_id = ? ORDER BY ts DESC LIMIT ?`)
+    .all(group_id, limit) as TaskEventRow[];
+}
+
+// ============================================================================
+// Task Summaries — Этап 7
+// ============================================================================
+
+export interface TaskSummaryRow {
+  task_id: string;
+  parent_task_id: string | null;
+  group_id: string;
+  depth: number;
+  started_at: number;
+  finished_at: number | null;
+  duration_ms: number | null;
+  goal: string;
+  outcome: string | null;
+  steps_count: number;
+  tools_used: string;
+  retries: number;
+  errors: string;
+  tokens_est: number;
+  model_fast: number;
+  model_powerful: number;
+  memory_used: number;
+  config_snapshot: string;
+}
+
+export function insertTaskSummaryStart(
+  task_id: string,
+  parent_task_id: string | null,
+  group_id: string,
+  depth: number,
+  started_at: number,
+  goal: string,
+  config_snapshot: Record<string, unknown>,
+): void {
+  db.prepare(`
+    INSERT OR IGNORE INTO task_summaries
+      (task_id, parent_task_id, group_id, depth, started_at, goal, config_snapshot)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(task_id, parent_task_id, group_id, depth, started_at, goal.slice(0, 300),
+    JSON.stringify(config_snapshot));
+}
+
+export function updateTaskSummaryFinish(
+  task_id: string,
+  finished_at: number,
+  duration_ms: number,
+  outcome: string,
+  steps_count: number,
+  tools_used: string[],
+  retries: number,
+  errors: Array<{ type: string; step: number; message: string }>,
+  tokens_est: number,
+  model_fast: number,
+  model_powerful: number,
+  memory_used: number,
+): void {
+  db.prepare(`
+    UPDATE task_summaries SET
+      finished_at  = ?,
+      duration_ms  = ?,
+      outcome      = ?,
+      steps_count  = ?,
+      tools_used   = ?,
+      retries      = ?,
+      errors       = ?,
+      tokens_est   = ?,
+      model_fast   = ?,
+      model_powerful = ?,
+      memory_used  = ?
+    WHERE task_id = ?
+  `).run(finished_at, duration_ms, outcome, steps_count,
+    JSON.stringify(tools_used), retries,
+    JSON.stringify(errors), tokens_est,
+    model_fast, model_powerful, memory_used, task_id);
+}
+
+export function getTaskSummaries(
+  group_id: string,
+  limit = 50,
+  offset = 0,
+  outcome?: string,
+): TaskSummaryRow[] {
+  const whereOutcome = outcome ? `AND outcome = '${outcome}'` : '';
+  return db.prepare(`
+    SELECT * FROM task_summaries
+    WHERE group_id = ? ${whereOutcome}
+    ORDER BY started_at DESC LIMIT ? OFFSET ?
+  `).all(group_id, limit, offset) as TaskSummaryRow[];
+}
+
+export function getTaskSummary(task_id: string): TaskSummaryRow | undefined {
+  return db.prepare(`SELECT * FROM task_summaries WHERE task_id = ?`)
+    .get(task_id) as TaskSummaryRow | undefined;
+}
+
+export function getAllTaskSummaries(limit = 100, offset = 0): TaskSummaryRow[] {
+  return db.prepare(`
+    SELECT * FROM task_summaries ORDER BY started_at DESC LIMIT ? OFFSET ?
+  `).all(limit, offset) as TaskSummaryRow[];
+}
+
+// ============================================================================
+// Annotations — Этап 7
+// ============================================================================
+
+export interface AnnotationRow {
+  id: number;
+  task_id: string;
+  event_seq: number | null;
+  text: string;
+  tag: string | null;
+  created_at: number;
+}
+
+export function insertAnnotation(
+  task_id: string,
+  text: string,
+  tag?: string,
+  event_seq?: number,
+): void {
+  db.prepare(`
+    INSERT INTO annotations (task_id, event_seq, text, tag, created_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(task_id, event_seq ?? null, text, tag ?? null, Date.now());
+}
+
+export function getAnnotations(task_id: string): AnnotationRow[] {
+  return db.prepare(`SELECT * FROM annotations WHERE task_id = ? ORDER BY created_at ASC`)
+    .all(task_id) as AnnotationRow[];
 }

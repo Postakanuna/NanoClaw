@@ -64,6 +64,7 @@ import { Channel, NewMessage, RegisteredGroup } from './types.js';
 import { logger } from './logger.js';
 import { logManifest, writeManifest } from './agent-manifest.js';
 import { startHealthServer } from './health-server.js';
+import { initEventSink } from './agent/event-sink.js';
 
 // Re-export for backwards compatibility during refactor
 export { escapeXml, formatMessages } from './router.js';
@@ -480,6 +481,7 @@ function ensureContainerSystemRunning(): void {
 async function main(): Promise<void> {
   ensureContainerSystemRunning();
   initDatabase();
+  initEventSink();
   logger.info('Database initialized');
   loadState();
   restoreRemoteControl();

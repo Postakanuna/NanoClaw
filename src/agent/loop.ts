@@ -13,6 +13,8 @@
  *      d. If tool_calls → validate + execute → append results → continue
  *      e. If final text → auto-capture memory → append to session → return
  *   5. Graceful stop on guard limits
+ *
+ * Этап 7: emits structured events to agentBus for dashboard observability.
  */
 
 import { randomUUID } from 'crypto';
@@ -38,9 +40,43 @@ import {
 import { SessionManager } from './session.js';
 import { getToolDefs } from './tools/registry.js';
 import { AgentConfig, AgentResult, Message, Tool } from './types.js';
+import { AgentEvent, AgentEventImportance, AgentEventType, agentBus } from './events.js';
 
 const DEFAULT_MAX_STEPS = 20;
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
+
+// ============================================================================
+// Event emitter helper (per-task seq counter)
+// ============================================================================
+
+function makeEmitter(task_id: string, group_id: string) {
+  let seq = 0;
+  let step = 0;
+
+  function emit(
+    type: AgentEventType,
+    importance: AgentEventImportance,
+    payload: Record<string, unknown>,
+    useStep?: boolean,
+  ): void {
+    const event: AgentEvent = {
+      type,
+      task_id,
+      group_id,
+      seq: seq++,
+      group_seq: `step_${step}`,
+      ts: Date.now(),
+      importance,
+      payload,
+    };
+    agentBus.emit_event(event);
+    if (useStep) step++;
+  }
+
+  function nextStep(): void { step++; }
+
+  return { emit, nextStep };
+}
 
 // ============================================================================
 // System prompt builder
@@ -128,12 +164,34 @@ export async function runAgentLoop(
   const maxSteps = config.maxSteps ?? DEFAULT_MAX_STEPS;
   const { provider, groupFolder, chatJid } = config;
   const depth = config.depth ?? 0;
+  const group_id = groupFolder ?? '';
+
+  const { emit, nextStep } = makeEmitter(task_id, group_id);
+
+  // ── Config snapshot for task_summaries ─────────────────────────────────────
+  const configSnapshot = {
+    model: provider.model,
+    max_steps: maxSteps,
+    depth,
+    group_folder: groupFolder,
+  };
+
+  // ── task:start ─────────────────────────────────────────────────────────────
+  emit('task:start', 'notable', {
+    query_preview: userMessage.slice(0, 300),
+    group_id,
+    model: provider.model,
+    max_steps: maxSteps,
+    depth,
+    parent_task_id: config.parentTaskId ?? null,
+    config_snapshot: configSnapshot,
+  });
 
   taskStarted();
 
   // ── Team tools injection (coordinator only) ─────────────────────────────────
   const spawnTool = depth === 0
-    ? makeSpawnTool(config, (msg, cfg) => runAgentLoop(cfg, msg))
+    ? makeSpawnTool(config, task_id, (msg, cfg) => runAgentLoop(cfg, msg))
     : null;
   const tools = spawnTool ? [...config.tools, spawnTool] : config.tools;
   const teamEnabled = spawnTool !== null;
@@ -146,12 +204,39 @@ export async function runAgentLoop(
   const session = new SessionManager(groupFolder, provider.contextWindowTokens);
   let history = session.load();
 
-  // ── Auto-Recall (Этап 2 hybrid memory) + Skills ───────────────────────────
+  // ── Auto-Recall + Skills ───────────────────────────────────────────────────
   const [memoryContext, selfImprovementContext, skillsContext] = await Promise.all([
     recallMemories(chatJid, userMessage),
     Promise.resolve(groupFolder ? readForPrompt(groupFolder) : null),
     findRelevantSkills(userMessage, 2),
   ]);
+
+  // ── memory:recall event ────────────────────────────────────────────────────
+  const injectedCount = memoryContext
+    ? (memoryContext.match(/\n•/g) ?? []).length
+    : 0;
+  emit('memory:recall', injectedCount > 0 ? 'normal' : 'normal', {
+    injected_count: injectedCount,
+    has_context: memoryContext !== null,
+    preview: memoryContext?.slice(0, 200) ?? null,
+  });
+
+  // ── skill:inject event ─────────────────────────────────────────────────────
+  if (skillsContext) {
+    emit('skill:inject', 'normal', {
+      has_content: true,
+      preview: skillsContext.slice(0, 150),
+    });
+  }
+
+  // ── decision: model selection ──────────────────────────────────────────────
+  emit('decision', 'notable', {
+    decision_type: 'model_selection',
+    chosen: provider.model,
+    provider_name: provider.name,
+    depth,
+    reason: depth > 0 ? 'sub_agent_inherits_parent' : 'configured_by_router',
+  });
 
   // ── System prompt ──────────────────────────────────────────────────────────
   const systemMsg: Message = {
@@ -186,6 +271,16 @@ export async function runAgentLoop(
     // Build messages for this turn
     const messages: Message[] = [systemMsg, ...history];
 
+    // ── llm:call event ─────────────────────────────────────────────────────
+    const promptTokensEst = Math.round(
+      messages.reduce((s, m) => s + (m.content?.length ?? 0), 0) / 4,
+    );
+    emit('llm:call', 'normal', {
+      model: provider.model,
+      step: loopGuard.steps + 1,
+      prompt_tokens: promptTokensEst,
+    });
+
     // Call LLM
     const raw = await provider.complete(messages, provider.supportsToolCalls ? toolDefs : []);
     const response = guardResponse(raw);
@@ -203,12 +298,25 @@ export async function runAgentLoop(
 
     // ── Error / empty ──────────────────────────────────────────────────────
     if (response.finishReason === 'error') {
+      emit('error', 'error', {
+        error_type: 'llm_error',
+        message: 'LLM API error',
+        step: loopGuard.steps + 1,
+      });
+
       if (shouldRetry(retryState)) {
         recordAttempt(retryState, 'LLM API error');
         logger.warn({ attempt: retryState.attempts }, '[loop] LLM error, retrying');
         await new Promise((r) => setTimeout(r, 2000 * retryState.attempts));
         continue;
       }
+
+      emit('task:finish', 'error', {
+        status: 'error',
+        steps: loopGuard.steps,
+        duration_ms: elapsed(),
+        error: 'LLM API error after retries',
+      });
       taskFinished();
       return {
         status: 'error',
@@ -222,7 +330,6 @@ export async function runAgentLoop(
 
     // ── Tool calls ─────────────────────────────────────────────────────────
     if (response.tool_calls.length > 0) {
-      // Append assistant message with tool calls to session
       const assistantMsg: Message = {
         role: 'assistant',
         content: response.content,
@@ -236,26 +343,68 @@ export async function runAgentLoop(
 
       for (const tc of response.tool_calls) {
         const validation = validateToolCall(tc, knownToolNames);
+        const toolName = tc.function?.name ?? 'unknown';
 
         if (!validation.valid || !validation.toolName || !validation.args) {
           logger.warn({ tc, error: validation.error }, '[loop] invalid tool call');
+
+          emit('error', 'error', {
+            error_type: 'validation_error',
+            message: validation.error ?? 'invalid tool call',
+            tool: toolName,
+            step: loopGuard.steps + 1,
+          });
+
           toolResultMessages.push({
             role: 'tool',
             tool_call_id: tc.id,
             content: `Error: ${validation.error}`,
-            name: tc.function?.name ?? 'unknown',
+            name: toolName,
           });
           hasValidationError = true;
           continue;
         }
 
         const tool = toolMap.get(validation.toolName)!;
+        const argsPreview = JSON.stringify(validation.args).slice(0, 200);
+
+        // ── tool:call event ──────────────────────────────────────────────
+        emit('tool:call', 'notable', {
+          tool: validation.toolName,
+          args_preview: argsPreview,
+          step: loopGuard.steps + 1,
+          group_seq: `step_${loopGuard.steps + 1}`,
+        }, true);
+
         logger.info(
           { tool: validation.toolName, step: loopGuard.steps + 1 },
           '[loop] executing tool',
         );
 
+        const toolStart = Date.now();
         const result = await executeTool(tool, validation.args, config);
+        const toolDuration = Date.now() - toolStart;
+
+        const ok = !result.startsWith('Error:');
+
+        // ── tool:result event ────────────────────────────────────────────
+        emit('tool:result', ok ? 'normal' : 'error', {
+          tool: validation.toolName,
+          result_preview: result.slice(0, 300),
+          duration_ms: toolDuration,
+          ok,
+        });
+
+        if (!ok) {
+          emit('error', 'error', {
+            error_type: 'tool_failure',
+            message: result.slice(0, 200),
+            tool: validation.toolName,
+            step: loopGuard.steps + 1,
+          });
+        }
+
+        nextStep();
 
         toolResultMessages.push({
           role: 'tool',
@@ -265,11 +414,9 @@ export async function runAgentLoop(
         });
       }
 
-      // Append tool results
       session.appendAll(toolResultMessages);
       history.push(...toolResultMessages);
 
-      // If there were validation errors, add a retry message to guide the model
       if (hasValidationError && shouldRetry(retryState)) {
         const retryMsg = buildRetryMessage('Some tool calls had errors. See the tool results above and try again.');
         session.append(retryMsg);
@@ -277,9 +424,17 @@ export async function runAgentLoop(
         recordAttempt(retryState, 'tool validation error');
       }
 
-      // Loop guard check
       const stopReason = checkLoopGuard(loopGuard, JSON.stringify(response.tool_calls));
       if (stopReason) {
+        const isTimeout = stopReason === 'timeout';
+        const isLoop = stopReason === 'repeat';
+
+        emit('error', 'critical', {
+          error_type: isTimeout ? 'timeout' : isLoop ? 'reasoning_loop' : 'reasoning_loop',
+          message: `loop guard: ${stopReason}`,
+          step: loopGuard.steps,
+        });
+
         const limitMsg =
           stopReason === 'max_steps'
             ? `I've reached the maximum number of steps (${maxSteps}). Here's what I have so far: ${lastAssistantText ?? 'No result yet.'}`
@@ -287,23 +442,33 @@ export async function runAgentLoop(
               ? 'I ran out of time. Here\'s what I have so far.'
               : 'I detected a repeated pattern and stopped to avoid an infinite loop.';
 
+        emit('task:finish', 'error', {
+          status: 'limit_reached',
+          steps: loopGuard.steps,
+          duration_ms: elapsed(),
+        });
         taskFinished();
         return { status: 'limit_reached', reply: limitMsg, steps: loopGuard.steps, task_id, duration_ms: elapsed() };
       }
 
-      continue; // Next loop iteration with tool results in context
+      continue;
     }
 
     // ── Final text response ────────────────────────────────────────────────
     const finalText = response.content ?? '(no response)';
     lastAssistantText = finalText;
 
-    // Append to session
     const assistantMsg: Message = { role: 'assistant', content: finalText };
     session.append(assistantMsg);
 
-    // Auto-Capture memory (Этап 0 system, async, non-blocking)
     captureMemoriesAsync(chatJid, userMessage, finalText);
+
+    emit('task:finish', 'notable', {
+      status: 'success',
+      steps: loopGuard.steps + 1,
+      duration_ms: elapsed(),
+      reply_length: finalText.length,
+    });
 
     taskFinished();
     logger.info(
