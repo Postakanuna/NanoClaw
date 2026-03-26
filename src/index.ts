@@ -62,6 +62,8 @@ import {
 import { startSchedulerLoop } from './task-scheduler.js';
 import { Channel, NewMessage, RegisteredGroup } from './types.js';
 import { logger } from './logger.js';
+import { logManifest, writeManifest } from './agent-manifest.js';
+import { startHealthServer } from './health-server.js';
 
 // Re-export for backwards compatibility during refactor
 export { escapeXml, formatMessages } from './router.js';
@@ -481,6 +483,11 @@ async function main(): Promise<void> {
   logger.info('Database initialized');
   loadState();
   restoreRemoteControl();
+
+  // Agent identity + health endpoint
+  writeManifest();
+  logManifest();
+  startHealthServer();
 
   // Start credential proxy (containers route API calls through this)
   const proxyServer = await startCredentialProxy(

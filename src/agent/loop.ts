@@ -15,7 +15,9 @@
  *   5. Graceful stop on guard limits
  */
 
+import { randomUUID } from 'crypto';
 import { logger } from '../logger.js';
+import { taskFinished, taskStarted } from '../agent-manifest.js';
 import {
   captureMemoriesAsync,
   readForPrompt,
@@ -119,9 +121,15 @@ export async function runAgentLoop(
   config: AgentConfig,
   userMessage: string,
 ): Promise<AgentResult> {
+  const task_id = randomUUID();
+  const startTime = Date.now();
+  const elapsed = () => Date.now() - startTime;
+
   const maxSteps = config.maxSteps ?? DEFAULT_MAX_STEPS;
   const { provider, groupFolder, chatJid } = config;
   const depth = config.depth ?? 0;
+
+  taskStarted();
 
   // ── Team tools injection (coordinator only) ─────────────────────────────────
   const spawnTool = depth === 0
@@ -201,11 +209,14 @@ export async function runAgentLoop(
         await new Promise((r) => setTimeout(r, 2000 * retryState.attempts));
         continue;
       }
+      taskFinished();
       return {
         status: 'error',
         reply: null,
         steps: loopGuard.steps,
         error: 'LLM API error after retries',
+        task_id,
+        duration_ms: elapsed(),
       };
     }
 
@@ -276,7 +287,8 @@ export async function runAgentLoop(
               ? 'I ran out of time. Here\'s what I have so far.'
               : 'I detected a repeated pattern and stopped to avoid an infinite loop.';
 
-        return { status: 'limit_reached', reply: limitMsg, steps: loopGuard.steps };
+        taskFinished();
+        return { status: 'limit_reached', reply: limitMsg, steps: loopGuard.steps, task_id, duration_ms: elapsed() };
       }
 
       continue; // Next loop iteration with tool results in context
@@ -293,11 +305,12 @@ export async function runAgentLoop(
     // Auto-Capture memory (Этап 0 system, async, non-blocking)
     captureMemoriesAsync(chatJid, userMessage, finalText);
 
+    taskFinished();
     logger.info(
-      { groupFolder, steps: loopGuard.steps + 1, replyLength: finalText.length },
+      { groupFolder, steps: loopGuard.steps + 1, replyLength: finalText.length, task_id, duration_ms: elapsed() },
       '[loop] agent finished',
     );
 
-    return { status: 'success', reply: finalText, steps: loopGuard.steps + 1 };
+    return { status: 'success', reply: finalText, steps: loopGuard.steps + 1, task_id, duration_ms: elapsed() };
   }
 }

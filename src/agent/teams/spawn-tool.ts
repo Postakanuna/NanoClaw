@@ -101,6 +101,8 @@ export function makeSpawnTool(parentConfig: AgentConfig, runner: AgentRunner): T
                 reply: null,
                 steps: 0,
                 error: 'Sub-agent timed out',
+                task_id: 'timeout',
+                duration_ms: SPAWN_TIMEOUT_MS,
               }),
             SPAWN_TIMEOUT_MS,
           ),

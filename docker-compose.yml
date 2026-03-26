@@ -6,6 +6,8 @@ services:
     env_file:
       - .env
       - .env.secrets
+    ports:
+      - "${HEALTH_PORT:-8080}:8080"
     volumes:
       - ./store:/app/store
       - ./data:/app/data

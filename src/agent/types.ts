@@ -105,4 +105,8 @@ export interface AgentResult {
   reply: string | null;
   steps: number;
   error?: string;
+  /** Unique ID for this agent run — useful for orchestrator tracking and audit. */
+  task_id: string;
+  /** Wall-clock duration of the full agent loop in milliseconds. */
+  duration_ms: number;
 }
