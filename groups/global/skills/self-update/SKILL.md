@@ -5,41 +5,48 @@ description: How Andy restarts or updates himself on the laptop. Use when the us
 
 # Self-Update Skill
 
-Andy runs inside a Docker container on a laptop. To restart or update himself, Andy writes a trigger file that the host watcher picks up.
+Andy runs inside a Docker container on a laptop. The host machine runs `watcher.sh` which monitors a trigger file and handles all git/Docker operations. Andy MUST NOT attempt to run git, npm, or Docker commands directly — he writes the trigger file and that's it.
+
+## ⚠️ Critical rules
+
+- DO NOT run `git pull`, `git clone`, `npm install`, `docker build` or any similar commands
+- DO NOT ask the user for a GitHub URL — it is already configured on the host
+- DO NOT look for git repositories inside the container
+- ONLY write the trigger file as described below, then inform the user
 
 ## Trigger file location
+
 `/app/store/deploy.trigger`
 
 ## Available commands
 
-**Pull latest code from GitHub and rebuild:**
+**Pull latest code from GitHub and rebuild (use for "обновись", "update", "стяни с гитхаба"):**
 ```
 update
 ```
 
-**Restart from current local code (no GitHub pull):**
+**Restart from current local code without GitHub pull (use for "перезапустись", "restart"):**
 ```
 local
 ```
 
-## Procedure
+## Exact procedure
 
-1. Write the trigger file with the appropriate command:
+1. Write the trigger file:
    ```bash
    echo "update" > /app/store/deploy.trigger
    ```
-   or
+   or for restart-only:
    ```bash
    echo "local" > /app/store/deploy.trigger
    ```
 
-2. Inform the user that the update has been triggered and Andy will be back in ~30-60 seconds.
+2. Tell the user: "Запущено обновление с GitHub. Буду недоступен ~30-60 секунд пока Docker пересобирается."
 
-3. Note: Andy will go offline during the restart. The conversation will continue automatically once the container comes back up.
+3. Do NOT do anything else. The watcher on the host handles everything.
 
-## Important notes
+## What happens after writing the trigger
 
-- The watcher checks for the trigger file every 5 seconds
-- After writing the trigger, Andy will stop responding briefly while Docker rebuilds and restarts
-- If the user asked to update from GitHub, `git pull` will run first, then Docker rebuild
-- If the user asked for local restart, only Docker rebuild happens (faster, ~20 seconds)
+- Host watcher picks it up within 5 seconds
+- Runs `git pull` (if "update") then `docker compose up --build -d`
+- Andy goes offline briefly, then comes back with new code
