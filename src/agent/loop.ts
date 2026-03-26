@@ -427,7 +427,7 @@ export async function runAgentLoop(
       const stopReason = checkLoopGuard(loopGuard, JSON.stringify(response.tool_calls));
       if (stopReason) {
         const isTimeout = stopReason === 'timeout';
-        const isLoop = stopReason === 'repeat';
+        const isLoop = stopReason === 'repeated_pattern';
 
         emit('error', 'critical', {
           error_type: isTimeout ? 'timeout' : isLoop ? 'reasoning_loop' : 'reasoning_loop',
