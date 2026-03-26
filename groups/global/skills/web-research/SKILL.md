@@ -1,6 +1,6 @@
 ---
 name: web-research
-description: Systematic procedure for web research tasks. Use when the user asks to research a topic, find information, compare options, or gather data from the web.
+description: Systematic procedure for web research tasks. Use when the user asks to research, find information, search the web, look up, compare options, найди информацию, поищи, исследуй, найди в интернете, сравни, собери данные.
 ---
 
 # Web Research Skill

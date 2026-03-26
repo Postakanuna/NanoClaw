@@ -160,26 +160,39 @@ export async function findRelevantSkills(
 
     const queryEmbedding = await embed(query);
 
-    // Score each skill
+    // Hybrid scoring: keyword match (primary) + cosine similarity (secondary boost).
+    // Keyword matching is language-agnostic and reliable for small skill sets.
+    // Embeddings add signal for paraphrase/synonym matching in English.
+    const queryWords = query
+      .toLowerCase()
+      .split(/[\s,;.!?]+/)
+      .filter((w) => w.length > 2);
+
     const scored = skills.map((skill) => {
-      if (!queryEmbedding || !skill.embedding) {
-        // Fallback: keyword matching
-        const queryWords = new Set(
-          query.toLowerCase().split(/\s+/).filter((w) => w.length > 3),
-        );
-        const skillText = `${skill.name} ${skill.description} ${skill.content}`.toLowerCase();
-        const score = [...queryWords].filter((w) => skillText.includes(w)).length;
-        return { skill, score: score / Math.max(queryWords.size, 1) };
-      }
-      return { skill, score: cosine(queryEmbedding, skill.embedding) };
+      // Keyword score: fraction of query words found in skill description + name
+      const skillKeywords = `${skill.name} ${skill.description}`.toLowerCase();
+      const kwMatches = queryWords.filter((w) => skillKeywords.includes(w)).length;
+      const kwScore = kwMatches / Math.max(queryWords.length, 1);
+
+      // Embedding score (0 if not available)
+      const embScore =
+        queryEmbedding && skill.embedding
+          ? Math.max(0, cosine(queryEmbedding, skill.embedding))
+          : 0;
+
+      // Combined: keyword is primary (60%), embedding is bonus (40%)
+      const score = kwScore * 0.6 + embScore * 0.4;
+
+      return { skill, score, kwMatches };
     });
 
-    // Sort by score descending, filter low-relevance skills
-    const MIN_SCORE = 0.25;
+    // Filter: must have at least 1 keyword match AND combined score above threshold.
+    // Requiring kwMatches > 0 prevents embedding noise from activating irrelevant skills.
+    const MIN_SCORE = 0.05;
     const relevant = scored
       .sort((a, b) => b.score - a.score)
       .slice(0, topK)
-      .filter((s) => s.score >= MIN_SCORE);
+      .filter((s) => s.score >= MIN_SCORE && s.kwMatches > 0);
 
     if (relevant.length === 0) return null;
 

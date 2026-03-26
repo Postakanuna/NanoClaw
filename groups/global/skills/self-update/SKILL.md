@@ -1,6 +1,6 @@
 ---
 name: self-update
-description: How Andy restarts or updates himself on the laptop. Use when the user asks Andy to update, restart, pull from GitHub, or redeploy himself.
+description: How Andy restarts or updates himself on the laptop. Use when the user asks: update, restart, redeploy, pull from GitHub, обновись, перезапустись, обновление, перезапуск, стяни с гитхаба, обнови себя, git pull.
 ---
 
 # Self-Update Skill

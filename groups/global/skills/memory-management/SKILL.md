@@ -1,6 +1,6 @@
 ---
 name: memory-management
-description: How to use Andy's memory tools effectively. Use when the user asks to remember something, forget something, search memory, or check what Andy knows about them.
+description: How to use Andy's memory tools effectively. Use when the user asks: remember, forget, what do you know about me, search memory, запомни, забудь, что ты знаешь обо мне, поиск памяти, память, воспоминания.
 ---
 
 # Memory Management Skill
