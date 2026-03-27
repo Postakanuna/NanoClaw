@@ -21,6 +21,22 @@
   --font: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
 }
 
+[data-theme="light"] {
+  --bg: #f0f2f7;
+  --surface: #ffffff;
+  --surface2: #e8eaf2;
+  --border: #d0d5e2;
+  --text: #1e2235;
+  --text-muted: #5a6585;
+  --text-dim: #9aa0b8;
+  --accent: #0284c7;
+  --green: #16a34a;
+  --yellow: #b45309;
+  --red: #dc2626;
+  --orange: #c2410c;
+  --purple: #7c3aed;
+}
+
 html, body {
   height: 100%;
   background: var(--bg);
