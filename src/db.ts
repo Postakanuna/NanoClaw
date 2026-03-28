@@ -806,6 +806,7 @@ export interface AgentMemory {
   embedding: string | null;
   tier: 'peripheral' | 'working' | 'core';
   fact_key: string | null;
+  source_task_id: string | null;
 }
 
 export function storeMemory(
@@ -814,23 +815,25 @@ export function storeMemory(
   content: string,
   category: string = 'general',
   importance: number = 0.5,
-  opts: { embedding?: number[]; tier?: string; factKey?: string } = {},
+  opts: { embedding?: number[]; tier?: string; factKey?: string; sourceTaskId?: string } = {},
 ): void {
   const now = new Date().toISOString();
   const embeddingJson = opts.embedding ? JSON.stringify(opts.embedding) : null;
   const tier = opts.tier ?? 'peripheral';
   const factKey = opts.factKey ?? null;
+  const sourceTaskId = opts.sourceTaskId ?? null;
   db.prepare(`
-    INSERT INTO agent_memories (id, user_id, content, category, importance, created_at, embedding, tier, fact_key)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO agent_memories (id, user_id, content, category, importance, created_at, embedding, tier, fact_key, source_task_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       content = excluded.content,
       category = excluded.category,
       importance = excluded.importance,
       embedding = COALESCE(excluded.embedding, agent_memories.embedding),
       tier = COALESCE(excluded.tier, agent_memories.tier),
-      fact_key = COALESCE(excluded.fact_key, agent_memories.fact_key)
-  `).run(id, userId, content, category, importance, now, embeddingJson, tier, factKey);
+      fact_key = COALESCE(excluded.fact_key, agent_memories.fact_key),
+      source_task_id = COALESCE(excluded.source_task_id, agent_memories.source_task_id)
+  `).run(id, userId, content, category, importance, now, embeddingJson, tier, factKey, sourceTaskId);
 }
 
 export function updateMemoryEmbedding(id: string, embedding: number[]): void {

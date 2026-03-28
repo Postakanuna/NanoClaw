@@ -79,6 +79,26 @@ function makeEmitter(task_id: string, group_id: string) {
 }
 
 // ============================================================================
+// Goal preview extractor (Bug 2 fix)
+// ============================================================================
+
+/**
+ * Extract a human-readable query preview from the user message.
+ * For Telegram messages the full XML context is passed as userMessage:
+ *   <context timezone="..."/><messages><message sender="Name">actual text</message></messages>
+ * This helper pulls the text of the last <message> element, falling back to plain text.
+ */
+function extractGoalPreview(raw: string): string {
+  const allTags = raw.match(/<message\b[^>]*>([\s\S]*?)<\/message>/g);
+  if (allTags && allTags.length > 0) {
+    const last = allTags[allTags.length - 1];
+    const inner = last.match(/<message\b[^>]*>([\s\S]*?)<\/message>/);
+    if (inner?.[1]) return inner[1].trim().slice(0, 200);
+  }
+  return raw.slice(0, 200);
+}
+
+// ============================================================================
 // System prompt builder
 // ============================================================================
 
@@ -178,7 +198,7 @@ export async function runAgentLoop(
 
   // ── task:start ─────────────────────────────────────────────────────────────
   emit('task:start', 'notable', {
-    query_preview: userMessage.slice(0, 300),
+    query_preview: extractGoalPreview(userMessage),
     group_id,
     model: provider.model,
     max_steps: maxSteps,
@@ -212,8 +232,9 @@ export async function runAgentLoop(
   ]);
 
   // ── memory:recall event ────────────────────────────────────────────────────
+  // Format from recallMemories(): each fact starts with ★ ◈ or · (U+2605, U+25C8, U+00B7)
   const injectedCount = memoryContext
-    ? (memoryContext.match(/\n•/g) ?? []).length
+    ? (memoryContext.match(/\n[★◈·]/g) ?? []).length
     : 0;
   emit('memory:recall', injectedCount > 0 ? 'normal' : 'normal', {
     injected_count: injectedCount,
@@ -461,7 +482,7 @@ export async function runAgentLoop(
     const assistantMsg: Message = { role: 'assistant', content: finalText };
     session.append(assistantMsg);
 
-    captureMemoriesAsync(chatJid, userMessage, finalText);
+    captureMemoriesAsync(chatJid, userMessage, finalText, task_id);
 
     emit('task:finish', 'notable', {
       status: 'success',

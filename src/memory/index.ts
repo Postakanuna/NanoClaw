@@ -158,11 +158,13 @@ export async function recallMemories(
 /**
  * Fire-and-forget: extract facts from the conversation and store them with embeddings.
  * Never throws. Non-blocking.
+ * @param sourceTaskId - task_id from the agent loop for provenance tracking
  */
 export function captureMemoriesAsync(
   userId: string,
   userMsg: string,
   assistantMsg: string,
+  sourceTaskId?: string,
 ): void {
   if (isNoise(userMsg) || isNoise(assistantMsg)) return;
   if (!process.env.GLM5_API_KEY) return;
@@ -195,6 +197,7 @@ export function captureMemoriesAsync(
           storeMemory(id, userId, fact.content, fact.category ?? 'other', fact.importance ?? 0.5, {
             embedding: emb ?? undefined,
             factKey: fact.fact_key,
+            sourceTaskId,
           });
 
           // If embedding is ready, also backfill any existing memories missing it (async)
