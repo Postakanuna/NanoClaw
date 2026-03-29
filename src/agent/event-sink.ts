@@ -15,6 +15,7 @@ import {
 } from '../db.js';
 import { logger } from '../logger.js';
 import { AgentEvent, agentBus } from './events.js';
+import { runTaskAnalysis } from './analyzer.js';
 
 // ============================================================================
 // Per-task accumulator (lives in memory during the task, written on finish)
@@ -182,6 +183,14 @@ function handleEvent(event: AgentEvent): void {
       );
 
       accumulators.delete(task_id);
+
+      // Kick off post-task analysis asynchronously (non-blocking)
+      setImmediate(() => {
+        runTaskAnalysis(task_id).catch(err => {
+          logger.warn({ err, task_id }, '[sink] post-task analysis failed');
+        });
+      });
+
       break;
     }
   }

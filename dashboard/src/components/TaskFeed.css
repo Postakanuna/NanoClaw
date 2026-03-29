@@ -113,3 +113,147 @@
 .tf-retry {
   color: var(--yellow);
 }
+
+/* ── Score badge ─────────────────────────────────────────────────────────── */
+
+.tf-item {
+  border-bottom: 1px solid rgba(37, 45, 61, 0.4);
+}
+
+.tf-item:last-child {
+  border-bottom: none;
+}
+
+.tf-item .tf-row {
+  border-bottom: none;
+}
+
+.tf-score-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.tf-score {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid;
+  border-radius: 3px;
+  padding: 1px 4px;
+  min-width: 18px;
+  text-align: center;
+  transition: opacity 0.15s;
+}
+
+.tf-score-btn:hover .tf-score {
+  opacity: 0.75;
+}
+
+.tf-score-pending {
+  color: var(--text-dim);
+  border-color: var(--border);
+}
+
+/* ── Analysis panel ──────────────────────────────────────────────────────── */
+
+.tf-analysis {
+  background: var(--surface2);
+  border-top: 1px solid var(--border);
+  padding: 10px 14px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.tf-analysis-loading,
+.tf-analysis-error {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.tf-analysis-error {
+  color: var(--red);
+}
+
+.tf-analysis-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.tf-analysis-score {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.tf-analysis-flag {
+  color: var(--yellow);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.tf-analysis-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 8px;
+}
+
+.tf-rule {
+  font-size: 10px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  border-left: 3px solid;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tf-rule-warn {
+  border-left-color: var(--yellow);
+  background: rgba(255, 190, 50, 0.08);
+  color: var(--text-muted);
+}
+
+.tf-rule-error {
+  border-left-color: var(--red);
+  background: rgba(255, 80, 80, 0.08);
+  color: var(--text-muted);
+}
+
+.tf-rule-detail {
+  color: var(--text-dim);
+}
+
+.tf-analysis-report {
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.tf-analysis-recos {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.tf-recos-label {
+  font-weight: 600;
+  color: var(--text-muted);
+  display: block;
+  margin-bottom: 3px;
+}
+
+.tf-analysis-recos ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.tf-analysis-recos li {
+  margin-bottom: 2px;
+}

@@ -34,6 +34,24 @@ export interface TaskSummary {
   errors: string[];
   memory_used: number;
   config_snapshot: Record<string, unknown> | null;
+  analysis_score: number | null;
+}
+
+export interface RuleFinding {
+  rule: string;
+  severity: 'warn' | 'error';
+  detail: string;
+}
+
+export interface TaskAnalysis {
+  task_id: string;
+  pending: boolean;
+  analyzed_at?: number;
+  score: number | null;
+  rules_fired: RuleFinding[];
+  report: string | null;
+  recommendations: string[];
+  flagged: boolean;
 }
 
 export interface TaskEvent {
@@ -131,4 +149,10 @@ export async function postAnnotation(taskId: string, text: string, tag?: string)
     body: JSON.stringify({ task_id: taskId, text, tag }),
   });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
+}
+
+export async function fetchAnalysis(taskId: string): Promise<TaskAnalysis> {
+  const r = await fetch(`/api/analysis/${encodeURIComponent(taskId)}`);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json() as Promise<TaskAnalysis>;
 }

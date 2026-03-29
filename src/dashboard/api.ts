@@ -19,6 +19,8 @@ import {
   getAllMemories,
   getAllTaskSummaries,
   getAnnotations,
+  getTaskAnalysis,
+  getTaskAnalysisScores,
   getTaskEvents,
   getTaskSummaries,
   getTaskSummary,
@@ -146,7 +148,16 @@ route('GET', '/api/tasks', (_req, res, _params, query) => {
     : rows;
 
   const page = filtered.slice(offset, offset + limit);
-  json(res, { total: filtered.length, offset, limit, items: page.map(summarizeRow) });
+
+  // Attach analysis scores (one DB query for the whole page)
+  const scores = getTaskAnalysisScores(page.map(r => r.task_id));
+
+  json(res, {
+    total: filtered.length,
+    offset,
+    limit,
+    items: page.map(r => ({ ...summarizeRow(r), analysis_score: scores[r.task_id] ?? null })),
+  });
 });
 
 // GET /api/tasks/:id — full task case
@@ -162,6 +173,27 @@ route('GET', '/api/tasks/:id', (_req, res, params) => {
     events: events.map(parseEventRow),
     annotations,
     children: [], // sub-agent children fetched separately
+  });
+});
+
+// GET /api/analysis/:id — full analysis for a task
+route('GET', '/api/analysis/:id', (_req, res, params) => {
+  const analysis = getTaskAnalysis(params.id);
+  if (!analysis) {
+    // Return empty analysis if not yet computed (task still running or very recent)
+    const summary = getTaskSummary(params.id);
+    if (!summary) return notFound(res, `task ${params.id} not found`);
+    return json(res, { task_id: params.id, pending: true, score: null, rules_fired: [], report: null, recommendations: [], flagged: false });
+  }
+  json(res, {
+    task_id: analysis.task_id,
+    pending: false,
+    analyzed_at: analysis.analyzed_at,
+    score: analysis.score,
+    rules_fired: tryParse<unknown[]>(analysis.rules_fired, []),
+    report: analysis.report,
+    recommendations: tryParse<string[]>(analysis.recommendations, []),
+    flagged: analysis.flagged === 1,
   });
 });
 

@@ -233,6 +233,20 @@ function createSchema(database: Database.Database): void {
   // Этап 7 migrations: add provenance to memories, error_type to task_run_logs
   try { database.exec(`ALTER TABLE agent_memories ADD COLUMN source_task_id TEXT`); } catch { /* exists */ }
   try { database.exec(`ALTER TABLE task_run_logs ADD COLUMN error_type TEXT`); } catch { /* exists */ }
+
+  // Stage 9.5: Post-task Analyzer — analysis results table
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS task_analyses (
+      task_id         TEXT PRIMARY KEY,
+      analyzed_at     INTEGER NOT NULL,
+      rules_fired     TEXT DEFAULT '[]',
+      score           INTEGER,
+      report          TEXT,
+      recommendations TEXT DEFAULT '[]',
+      flagged         INTEGER DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_analyses_flagged ON task_analyses(flagged);
+  `);
 }
 
 export function initDatabase(): void {
@@ -1142,4 +1156,60 @@ export function insertAnnotation(
 export function getAnnotations(task_id: string): AnnotationRow[] {
   return db.prepare(`SELECT * FROM annotations WHERE task_id = ? ORDER BY created_at ASC`)
     .all(task_id) as AnnotationRow[];
+}
+
+// ============================================================================
+// Task Analyses — Stage 9.5
+// ============================================================================
+
+export interface TaskAnalysisRow {
+  task_id: string;
+  analyzed_at: number;
+  rules_fired: string;
+  score: number | null;
+  report: string | null;
+  recommendations: string;
+  flagged: number;
+}
+
+export interface TaskAnalysisInput {
+  task_id: string;
+  analyzed_at: number;
+  rules_fired: Array<{ rule: string; severity: string; detail: string }>;
+  score: number;
+  report: string;
+  recommendations: string[];
+  flagged: boolean;
+}
+
+export function insertTaskAnalysis(input: TaskAnalysisInput): void {
+  db.prepare(`
+    INSERT OR REPLACE INTO task_analyses
+      (task_id, analyzed_at, rules_fired, score, report, recommendations, flagged)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    input.task_id,
+    input.analyzed_at,
+    JSON.stringify(input.rules_fired),
+    input.score,
+    input.report,
+    JSON.stringify(input.recommendations),
+    input.flagged ? 1 : 0,
+  );
+}
+
+export function getTaskAnalysis(task_id: string): TaskAnalysisRow | undefined {
+  return db.prepare(`SELECT * FROM task_analyses WHERE task_id = ?`)
+    .get(task_id) as TaskAnalysisRow | undefined;
+}
+
+export function getTaskAnalysisScores(task_ids: string[]): Record<string, number> {
+  if (task_ids.length === 0) return {};
+  const placeholders = task_ids.map(() => '?').join(',');
+  const rows = db.prepare(
+    `SELECT task_id, score FROM task_analyses WHERE task_id IN (${placeholders})`
+  ).all(...task_ids) as Array<{ task_id: string; score: number }>;
+  const result: Record<string, number> = {};
+  for (const r of rows) result[r.task_id] = r.score;
+  return result;
 }
