@@ -338,6 +338,12 @@ export async function runAgentLoop(
         duration_ms: elapsed(),
         error: 'LLM API error after retries',
       });
+
+      // Still capture any partial context — even a failed task may contain useful facts
+      if (lastAssistantText) {
+        captureMemoriesAsync(chatJid, userMessage, lastAssistantText, task_id);
+      }
+
       taskFinished();
       return {
         status: 'error',
@@ -468,6 +474,11 @@ export async function runAgentLoop(
           steps: loopGuard.steps,
           duration_ms: elapsed(),
         });
+
+        // Capture whatever we learned during the task — don't waste the conversation
+        // Use lastAssistantText if the agent managed to produce any text, empty otherwise
+        captureMemoriesAsync(chatJid, userMessage, lastAssistantText ?? '', task_id);
+
         taskFinished();
         return { status: 'limit_reached', reply: limitMsg, steps: loopGuard.steps, task_id, duration_ms: elapsed() };
       }
