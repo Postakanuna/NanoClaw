@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchTasks, fetchAnalysis, type TaskSummary, type TaskAnalysis } from '../api';
+import { Tooltip, HintIcon } from './Tooltip';
 import './TaskFeed.css';
 
 function relTime(ts: number | string): string {
@@ -12,9 +13,18 @@ function relTime(ts: number | string): string {
 }
 
 const OUTCOME_COLOR: Record<string, string> = {
-  success: 'var(--green)',
-  error:   'var(--red)',
-  limit:   'var(--yellow)',
+  success:       'var(--green)',
+  error:         'var(--red)',
+  limit_reached: 'var(--yellow)',
+  limit:         'var(--yellow)',
+};
+
+const OUTCOME_HINT: Record<string, string> = {
+  success:       'Agent finished and sent a reply.',
+  error:         'Fatal error — LLM API failed after all retries.',
+  limit_reached: 'Hit max steps or time limit before finishing.\nPartial work was done but no final answer was sent.',
+  running:       'Task is currently executing.',
+  unknown:       'Demo or test task (no live execution).',
 };
 
 function scoreColor(score: number): string {
@@ -132,7 +142,13 @@ export default function TaskFeed({ onSelect }: { onSelect?: (id: string) => void
   return (
     <div className="task-feed">
       <div className="tf-header">
-        <span className="tf-title">Tasks <span className="tf-count">{total}</span></span>
+        <span className="tf-title">
+          Tasks <span className="tf-count">{total}</span>
+          <HintIcon
+            text={"Each row is one agent task (one message → full loop).\nClick any row to inspect.\nClick the score badge to see analysis."}
+            position="bottom"
+          />
+        </span>
         <input
           className="tf-search"
           type="text"
@@ -154,12 +170,17 @@ export default function TaskFeed({ onSelect }: { onSelect?: (id: string) => void
               title={t.goal ?? t.task_id}
             >
               <div className="tf-row-top">
-                <span
-                  className="tf-outcome"
-                  style={{ color: OUTCOME_COLOR[t.outcome ?? ''] ?? 'var(--text-dim)' }}
+                <Tooltip
+                  text={OUTCOME_HINT[t.outcome ?? 'running'] ?? (t.outcome ?? 'running')}
+                  position="right"
                 >
-                  {t.outcome ?? 'running'}
-                </span>
+                  <span
+                    className="tf-outcome"
+                    style={{ color: OUTCOME_COLOR[t.outcome ?? ''] ?? 'var(--text-dim)' }}
+                  >
+                    {t.outcome ?? 'running'}
+                  </span>
+                </Tooltip>
                 <button
                   className="tf-score-btn"
                   onClick={e => toggleAnalysis(t.task_id, e)}

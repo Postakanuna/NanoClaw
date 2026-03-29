@@ -23,6 +23,31 @@
   letter-spacing: 0.08em;
   color: var(--text-muted);
   text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lf-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  font-size: 8px;
+  font-weight: 700;
+  color: var(--text-dim);
+  border: 1px solid var(--text-dim);
+  cursor: default;
+  transition: color 0.12s, border-color 0.12s;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.tt-wrap:hover .lf-hint {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .lf-header-right {

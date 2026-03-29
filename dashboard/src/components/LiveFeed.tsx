@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { Tooltip } from './Tooltip';
 import './LiveFeed.css';
 
 interface FeedEvent {
   id: number;
-  ts: number; // unix ms
+  ts: number;
   type: string;
   task_id?: string;
   group_id?: string;
@@ -23,6 +24,20 @@ const EVENT_COLORS: Record<string, string> = {
   'agent:spawn':  'var(--orange)',
   'agent:result': 'var(--green)',
   'skill:inject': 'var(--text-muted)',
+};
+
+const EVENT_HINTS: Record<string, string> = {
+  'task:start':    'Agent loop has started for an incoming message.',
+  'task:finish':   'Agent loop ended. outcome: success | limit_reached | error.',
+  'llm:call':      'Request sent to the language model (LLM). Includes token count and chosen model.',
+  'tool:call':     'Agent is executing a tool: web_search, fetch_url, memory, spawn_agent, etc.',
+  'tool:result':   'Tool returned a result. ok=false means the tool failed.',
+  'memory:recall': 'Long-term facts retrieved from agent_memories and injected into the prompt.',
+  'decision':      'Router decided which LLM to use: fast (llama) or powerful (GLM-5).',
+  'error':         'An error occurred. May be retried automatically (llm_error) or fatal (timeout).',
+  'agent:spawn':   'Coordinator spawned a specialist sub-agent to handle a sub-task.',
+  'agent:result':  'Sub-agent finished and returned its result to the coordinator.',
+  'skill:inject':  'A relevant skill file was found and injected into the system prompt.',
 };
 
 function shortPayload(type: string, payload: Record<string, unknown>): string {
@@ -116,7 +131,12 @@ export default function LiveFeed() {
   return (
     <div className="live-feed">
       <div className="lf-header">
-        <span className="lf-title">Live Events</span>
+        <span className="lf-title">
+          Live Events
+          <Tooltip text="Real-time event stream from the agent loop via Server-Sent Events (SSE). Shows every step: LLM calls, tool use, memory recall, errors." position="bottom">
+            <span className="lf-hint">?</span>
+          </Tooltip>
+        </span>
         <div className="lf-header-right">
           <span className={`lf-status ${connected ? 'ok' : 'err'}`}>
             {connected ? '● SSE' : '○ reconnecting'}
@@ -140,9 +160,14 @@ export default function LiveFeed() {
         {events.map(ev => (
           <div key={ev.id} className="lf-row">
             <span className="lf-time">{timeFmt(ev.ts)}</span>
-            <span className="lf-type" style={{ color: EVENT_COLORS[ev.type] ?? 'var(--text-muted)' }}>
-              {ev.type}
-            </span>
+            <Tooltip
+              text={EVENT_HINTS[ev.type] ?? ev.type}
+              position="right"
+            >
+              <span className="lf-type" style={{ color: EVENT_COLORS[ev.type] ?? 'var(--text-muted)' }}>
+                {ev.type}
+              </span>
+            </Tooltip>
             {ev.task_id && (
               <span className="lf-task">{ev.task_id.slice(0, 16)}</span>
             )}

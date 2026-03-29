@@ -24,6 +24,9 @@
   color: var(--text-muted);
   text-transform: uppercase;
   flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .tf-count {

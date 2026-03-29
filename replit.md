@@ -234,6 +234,20 @@ CREATE TABLE task_analyses (
 
 ---
 
+## Dashboard Tooltip/Hint System (DONE)
+
+**Files:** `dashboard/src/components/Tooltip.tsx`, `Tooltip.css`
+
+**Exports:** `<Tooltip text="…" position="top|bottom|left|right">children</Tooltip>` and `<HintIcon text="…" position="…" />`
+
+**Integrated into:**
+- `AgentStatus` — model, deployment, hardware, uptime, active tasks, sse clients
+- `StatsBar` — tasks, success, errors, avg time, avg steps, fast llm
+- `LiveFeed` — title (`?` circle) + all 11 event-type badges on hover
+- `TaskFeed` — title (`?` circle) + all outcome values (success / limit_reached / error)
+
+---
+
 ## GCC Borrowings (planned after Stage 9.5)
 
 From Git Context Controller analysis — 3 applicable patterns:
