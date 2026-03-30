@@ -889,6 +889,14 @@ export function getAllMemories(limit = 500): AgentMemory[] {
   `).all(limit) as AgentMemory[];
 }
 
+export function getMemoriesBySourceTask(source_task_id: string): AgentMemory[] {
+  return db.prepare(`
+    SELECT * FROM agent_memories
+    WHERE source_task_id = ?
+    ORDER BY created_at ASC
+  `).all(source_task_id) as AgentMemory[];
+}
+
 export function countMemoriesByUser(userId: string): number {
   const row = db.prepare(`
     SELECT COUNT(*) as cnt FROM agent_memories WHERE user_id = ?

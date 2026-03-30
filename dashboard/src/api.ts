@@ -132,11 +132,12 @@ export async function fetchStats(days = 7): Promise<Stats> {
   return r.json() as Promise<Stats>;
 }
 
-export async function fetchMemories(params?: { search?: string; tier?: string; limit?: number }): Promise<{ total: number; items: MemoryItem[] }> {
+export async function fetchMemories(params?: { search?: string; tier?: string; limit?: number; source_task?: string }): Promise<{ total: number; items: MemoryItem[] }> {
   const q = new URLSearchParams();
   if (params?.search) q.set('search', params.search);
   if (params?.tier) q.set('tier', params.tier);
   if (params?.limit) q.set('limit', String(params.limit));
+  if (params?.source_task) q.set('source_task', params.source_task);
   const r = await fetch(`/api/memories?${q}`);
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json() as Promise<{ total: number; items: MemoryItem[] }>;

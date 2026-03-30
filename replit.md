@@ -252,7 +252,7 @@ CREATE TABLE task_analyses (
 
 From Git Context Controller analysis — 3 patterns:
 
-**GCC-1: OTA-structure** — DONE. `observation`/`thought`/`action` fields added to task_events payload in loop.ts.
+**GCC-1: OTA-structure** — ✅ DONE. `observation`/`thought`/`action` fields added to task_events payload in loop.ts.
 - `task:start` → `observation`: user query
 - `memory:recall` → `observation`: recalled memories text
 - `skill:inject` → `observation`: skill content preview

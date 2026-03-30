@@ -19,6 +19,7 @@ import {
   getAllMemories,
   getAllTaskSummaries,
   getAnnotations,
+  getMemoriesBySourceTask,
   getTaskAnalysis,
   getTaskAnalysisScores,
   getTaskEvents,
@@ -207,12 +208,22 @@ route('GET', '/api/tasks/:id/events', (_req, res, params) => {
   json(res, { task_id: params.id, events: events.map(parseEventRow) });
 });
 
-// GET /api/memories — memories with optional search + tier filter
+// GET /api/memories — memories with optional search + tier + source_task filter
 route('GET', '/api/memories', (_req, res, _params, query) => {
-  const search = (query.get('search') ?? '').toLowerCase();
-  const tier   = query.get('tier') ?? undefined;
-  const limit  = Math.min(parseInt(query.get('limit') ?? '100', 10), 500);
-  const userId = query.get('user') ?? '';
+  const search      = (query.get('search') ?? '').toLowerCase();
+  const tier        = query.get('tier') ?? undefined;
+  const limit       = Math.min(parseInt(query.get('limit') ?? '100', 10), 500);
+  const sourceTask  = query.get('source_task') ?? '';
+
+  // Fast path: filter by source_task (used by INSPECT view)
+  if (sourceTask) {
+    const items = getMemoriesBySourceTask(sourceTask);
+    json(res, {
+      total: items.length,
+      items: items.map(memoryShape),
+    });
+    return;
+  }
 
   const all = cached(`memories:all`, () => getAllMemories(limit * 5));
 
@@ -226,17 +237,7 @@ route('GET', '/api/memories', (_req, res, _params, query) => {
 
   json(res, {
     total: filtered.length,
-    items: filtered.slice(0, limit).map(m => ({
-      id: m.id,
-      content: m.content,
-      category: m.category,
-      tier: m.tier,
-      importance: m.importance,
-      access_count: m.access_count,
-      created_at: m.created_at,
-      accessed_at: m.accessed_at,
-      source_task_id: (m as any).source_task_id ?? null,
-    })),
+    items: filtered.slice(0, limit).map(memoryShape),
   });
 });
 
@@ -369,6 +370,20 @@ route('POST', '/api/annotations', async (req, res) => {
 // ============================================================================
 // Data shape helpers
 // ============================================================================
+
+function memoryShape(m: { id: string; content: string; category: string; tier: string; importance: number; access_count: number; created_at: string; accessed_at: string | null; source_task_id: string | null }) {
+  return {
+    id: m.id,
+    content: m.content,
+    category: m.category,
+    tier: m.tier,
+    importance: m.importance,
+    access_count: m.access_count,
+    created_at: m.created_at,
+    accessed_at: m.accessed_at,
+    source_task_id: m.source_task_id,
+  };
+}
 
 function summarizeRow(r: TaskSummaryRow) {
   return {

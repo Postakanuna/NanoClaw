@@ -1,0 +1,186 @@
+/* ── Layout ────────────────────────────────────────────────────────────────── */
+
+.inspect-view {
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+  gap: 0;
+}
+
+/* ── Left panel — task list ────────────────────────────────────────────────── */
+
+.iv-left {
+  width: 280px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.iv-search-wrap {
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.iv-search {
+  width: 100%;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 11px;
+  padding: 5px 8px;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 0.15s;
+}
+
+.iv-search:focus {
+  border-color: var(--accent);
+}
+
+.iv-search::placeholder { color: var(--text-dim); }
+
+/* ── Outcome filter chips ──────────────────────────────────────────────────── */
+
+.iv-filters {
+  display: flex;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.iv-filter {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text-muted);
+  font-family: var(--font);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  cursor: pointer;
+  text-transform: uppercase;
+  transition: border-color 0.12s, color 0.12s, background 0.12s;
+}
+
+.iv-filter:hover { color: var(--text); border-color: var(--text-muted); }
+
+.iv-filter.active {
+  background: var(--surface2);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Use the CSS custom property --fc for colored filters */
+.iv-filter[style] { color: var(--fc); border-color: var(--fc); }
+.iv-filter[style].active { background: color-mix(in srgb, var(--fc) 12%, transparent); }
+
+/* ── Task list ─────────────────────────────────────────────────────────────── */
+
+.iv-list {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.iv-list::-webkit-scrollbar { width: 4px; }
+.iv-list::-webkit-scrollbar-track { background: transparent; }
+.iv-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+.iv-empty {
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.iv-row {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.1s;
+}
+
+.iv-row:hover { background: var(--surface2); }
+.iv-row.selected { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); border-left: 2px solid var(--accent); }
+
+.iv-row-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+}
+
+.iv-oc {
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+  width: 12px;
+}
+
+.iv-goal {
+  font-size: 11px;
+  color: var(--text);
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.iv-score {
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.iv-row-meta {
+  display: flex;
+  gap: 8px;
+  font-size: 9px;
+  color: var(--text-dim);
+  padding-left: 17px;
+}
+
+/* ── Right panel ───────────────────────────────────────────────────────────── */
+
+.iv-right {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Empty placeholder ─────────────────────────────────────────────────────── */
+
+.iv-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 8px;
+  color: var(--text-dim);
+}
+
+.iv-ph-icon {
+  font-size: 32px;
+  opacity: 0.3;
+}
+
+.iv-ph-text {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.iv-ph-sub {
+  font-size: 11px;
+}
