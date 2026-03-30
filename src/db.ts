@@ -234,6 +234,11 @@ function createSchema(database: Database.Database): void {
   try { database.exec(`ALTER TABLE agent_memories ADD COLUMN source_task_id TEXT`); } catch { /* exists */ }
   try { database.exec(`ALTER TABLE task_run_logs ADD COLUMN error_type TEXT`); } catch { /* exists */ }
 
+  // GCC-2: Goal/milestone store
+  try { database.exec(`ALTER TABLE agent_memories ADD COLUMN memory_type TEXT DEFAULT 'fact'`); } catch { /* exists */ }
+  try { database.exec(`ALTER TABLE agent_memories ADD COLUMN goal_status TEXT`); } catch { /* exists */ }
+  try { database.exec(`CREATE INDEX IF NOT EXISTS idx_memories_goals ON agent_memories(user_id, memory_type, goal_status)`); } catch { /* exists */ }
+
   // Stage 9.5: Post-task Analyzer — analysis results table
   database.exec(`
     CREATE TABLE IF NOT EXISTS task_analyses (
@@ -821,6 +826,8 @@ export interface AgentMemory {
   tier: 'peripheral' | 'working' | 'core';
   fact_key: string | null;
   source_task_id: string | null;
+  memory_type: 'fact' | 'goal' | 'milestone';
+  goal_status: 'active' | 'completed' | 'abandoned' | null;
 }
 
 export function storeMemory(
@@ -829,16 +836,25 @@ export function storeMemory(
   content: string,
   category: string = 'general',
   importance: number = 0.5,
-  opts: { embedding?: number[]; tier?: string; factKey?: string; sourceTaskId?: string } = {},
+  opts: {
+    embedding?: number[];
+    tier?: string;
+    factKey?: string;
+    sourceTaskId?: string;
+    memoryType?: 'fact' | 'goal' | 'milestone';
+    goalStatus?: 'active' | 'completed' | 'abandoned';
+  } = {},
 ): void {
   const now = new Date().toISOString();
   const embeddingJson = opts.embedding ? JSON.stringify(opts.embedding) : null;
   const tier = opts.tier ?? 'peripheral';
   const factKey = opts.factKey ?? null;
   const sourceTaskId = opts.sourceTaskId ?? null;
+  const memoryType = opts.memoryType ?? 'fact';
+  const goalStatus = opts.goalStatus ?? null;
   db.prepare(`
-    INSERT INTO agent_memories (id, user_id, content, category, importance, created_at, embedding, tier, fact_key, source_task_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO agent_memories (id, user_id, content, category, importance, created_at, embedding, tier, fact_key, source_task_id, memory_type, goal_status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       content = excluded.content,
       category = excluded.category,
@@ -846,8 +862,10 @@ export function storeMemory(
       embedding = COALESCE(excluded.embedding, agent_memories.embedding),
       tier = COALESCE(excluded.tier, agent_memories.tier),
       fact_key = COALESCE(excluded.fact_key, agent_memories.fact_key),
-      source_task_id = COALESCE(excluded.source_task_id, agent_memories.source_task_id)
-  `).run(id, userId, content, category, importance, now, embeddingJson, tier, factKey, sourceTaskId);
+      source_task_id = COALESCE(excluded.source_task_id, agent_memories.source_task_id),
+      memory_type = excluded.memory_type,
+      goal_status = excluded.goal_status
+  `).run(id, userId, content, category, importance, now, embeddingJson, tier, factKey, sourceTaskId, memoryType, goalStatus);
 }
 
 export function updateMemoryEmbedding(id: string, embedding: number[]): void {
@@ -895,6 +913,29 @@ export function getMemoriesBySourceTask(source_task_id: string): AgentMemory[] {
     WHERE source_task_id = ?
     ORDER BY created_at ASC
   `).all(source_task_id) as AgentMemory[];
+}
+
+export function getActiveGoals(userId: string): AgentMemory[] {
+  return db.prepare(`
+    SELECT * FROM agent_memories
+    WHERE user_id = ? AND memory_type IN ('goal', 'milestone') AND goal_status = 'active'
+    ORDER BY importance DESC, created_at ASC
+  `).all(userId) as AgentMemory[];
+}
+
+export function updateGoalStatus(
+  id: string,
+  status: 'active' | 'completed' | 'abandoned',
+): void {
+  db.prepare(`UPDATE agent_memories SET goal_status = ? WHERE id = ?`).run(status, id);
+}
+
+export function getGoalsByUser(userId: string): AgentMemory[] {
+  return db.prepare(`
+    SELECT * FROM agent_memories
+    WHERE user_id = ? AND memory_type IN ('goal', 'milestone')
+    ORDER BY goal_status ASC, importance DESC, created_at ASC
+  `).all(userId) as AgentMemory[];
 }
 
 export function countMemoriesByUser(userId: string): number {

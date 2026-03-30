@@ -265,9 +265,9 @@ From Git Context Controller analysis — 3 patterns:
 - `task:finish` → `thought` (reply preview for success) + `action` (sent_reply / task_aborted / task_limit_reached)
 - LiveFeed `shortPayload` updated to show OTA emojis (👁 thought 💭 action ⚡) when present
 
-**GCC-2: Goal/milestone store** — new columns `memory_type` (`fact`|`goal`|`milestone`)
+**GCC-2: Goal/milestone store** — ✅ DONE. new columns `memory_type` (`fact`|`goal`|`milestone`)
 and `goal_status` (`active`|`completed`|`abandoned`) in agent_memories. Active goals always
-injected into context (bypass RRF scoring). Enables EVOLVE view goal tracking.
+injected into context (bypass RRF scoring). New tools: set_goal, list_goals, close_goal.
 
 **GCC-3: Branch-merge for spawn_agent** — structured result collection from sub-agents.
 New `branches` column in task_summaries. spawn-tool.ts emits `branch:result` events.

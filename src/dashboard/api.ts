@@ -371,7 +371,7 @@ route('POST', '/api/annotations', async (req, res) => {
 // Data shape helpers
 // ============================================================================
 
-function memoryShape(m: { id: string; content: string; category: string; tier: string; importance: number; access_count: number; created_at: string; accessed_at: string | null; source_task_id: string | null }) {
+function memoryShape(m: { id: string; content: string; category: string; tier: string; importance: number; access_count: number; created_at: string; accessed_at: string | null; source_task_id: string | null; memory_type?: string | null; goal_status?: string | null }) {
   return {
     id: m.id,
     content: m.content,
@@ -382,6 +382,8 @@ function memoryShape(m: { id: string; content: string; category: string; tier: s
     created_at: m.created_at,
     accessed_at: m.accessed_at,
     source_task_id: m.source_task_id,
+    memory_type: (m.memory_type ?? 'fact') as 'fact' | 'goal' | 'milestone',
+    goal_status: (m.goal_status ?? null) as 'active' | 'completed' | 'abandoned' | null,
   };
 }
 

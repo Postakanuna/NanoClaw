@@ -8,6 +8,7 @@ import { readFileTool, writeFileTool, listDirTool, grepFilesTool } from './files
 import { webSearchTool, fetchUrlTool } from './web.js';
 import { scheduleTaskTool, listTasksTool, cancelTaskTool, resumeTaskTool } from './scheduler.js';
 import { searchMemoryTool, forgetTool, memoryStatsTool, promoteMemoryTool } from './memory.js';
+import { setGoalTool, listGoalsTool, closeGoalTool } from './goals.js';
 
 const registry = new Map<string, Tool>();
 
@@ -31,6 +32,9 @@ register(searchMemoryTool);
 register(forgetTool);
 register(memoryStatsTool);
 register(promoteMemoryTool);
+register(setGoalTool);
+register(listGoalsTool);
+register(closeGoalTool);
 
 export function getToolByName(name: string): Tool | undefined {
   return registry.get(name);

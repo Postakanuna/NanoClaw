@@ -67,13 +67,16 @@ export interface TaskEvent {
 
 export interface MemoryItem {
   id: string;
-  user_id: string;
   content: string;
+  category: string;
   tier: string;
   importance: number;
   access_count: number;
   created_at: string;
-  tags: string | null;
+  accessed_at: string | null;
+  source_task_id: string | null;
+  memory_type: 'fact' | 'goal' | 'milestone';
+  goal_status: 'active' | 'completed' | 'abandoned' | null;
 }
 
 export interface Stats {
