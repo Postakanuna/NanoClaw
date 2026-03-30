@@ -14,6 +14,9 @@
  * Read-only endpoints cached 5s in memory to reduce SQLite pressure.
  */
 
+import fs from 'fs';
+import path from 'path';
+import { randomUUID } from 'crypto';
 import http from 'http';
 import {
   getAllMemories,
@@ -27,6 +30,9 @@ import {
   getTaskSummaries,
   getTaskSummary,
   insertAnnotation,
+  storeMemory,
+  deleteMemory,
+  updateGoalStatus,
   BranchResult,
   TaskSummaryRow,
 } from '../db.js';
@@ -34,6 +40,10 @@ import { getManifest } from '../agent-manifest.js';
 import { getSseClientCount } from './sse.js';
 import { logger } from '../logger.js';
 import { agentBus, AgentEvent } from '../agent/events.js';
+
+const STORE_DIR = process.env.STORE_DIR ?? 'store';
+const SYSTEM_PROMPT_PATH = path.join(STORE_DIR, 'system-prompt.md');
+const DEFAULT_USER_ID = process.env.DEFAULT_USER_ID ?? 'tg:5364436559';
 
 // ============================================================================
 // Simple 5-second in-memory cache
@@ -370,6 +380,102 @@ route('POST', '/api/annotations', async (req, res) => {
   json(res, { ok: true, task_id });
 });
 
+// DELETE /api/memories/:id — remove a single memory
+route('DELETE', '/api/memories/:id', (_req, res, params) => {
+  deleteMemory(params.id);
+  cache.delete('memories:all');
+  json(res, { ok: true, id: params.id });
+});
+
+// POST /api/memories — manually add a fact / goal / milestone
+route('POST', '/api/memories', async (req, res) => {
+  let body: Record<string, unknown>;
+  try { body = await parseBody(req); }
+  catch { return badRequest(res, 'invalid JSON body'); }
+
+  const content = typeof body.content === 'string' ? body.content.trim() : '';
+  if (!content) return badRequest(res, 'content required');
+
+  const memoryType = (['fact', 'goal', 'milestone'] as const).includes(body.memory_type as 'fact')
+    ? (body.memory_type as 'fact' | 'goal' | 'milestone')
+    : 'fact';
+  const category   = typeof body.category === 'string' && body.category ? body.category : 'general';
+  const importance = typeof body.importance === 'number' ? Math.max(0, Math.min(1, body.importance)) : 0.5;
+  const goalStatus = memoryType !== 'fact' ? 'active' as const : null;
+
+  const id = randomUUID();
+  storeMemory(id, DEFAULT_USER_ID, content, category, importance, {
+    tier: 'peripheral',
+    memoryType,
+    goalStatus: goalStatus ?? undefined,
+  });
+  cache.delete('memories:all');
+  json(res, { ok: true, id });
+});
+
+// PATCH /api/memories/:id — update goal_status (active | completed | abandoned)
+route('PATCH', '/api/memories/:id', async (req, res, params) => {
+  let body: Record<string, unknown>;
+  try { body = await parseBody(req); }
+  catch { return badRequest(res, 'invalid JSON body'); }
+
+  const status = body.goal_status;
+  if (!(['active', 'completed', 'abandoned'] as const).includes(status as 'active')) {
+    return badRequest(res, 'goal_status must be active | completed | abandoned');
+  }
+  updateGoalStatus(params.id, status as 'active' | 'completed' | 'abandoned');
+  cache.delete('memories:all');
+  json(res, { ok: true, id: params.id });
+});
+
+// GET /api/config — runtime agent config snapshot
+route('GET', '/api/config', (_req, res) => {
+  const manifest = getManifest();
+  let systemPrompt: string | null = null;
+  try {
+    if (fs.existsSync(SYSTEM_PROMPT_PATH)) {
+      systemPrompt = fs.readFileSync(SYSTEM_PROMPT_PATH, 'utf-8');
+    }
+  } catch { /* ignore */ }
+
+  json(res, {
+    agent_id: manifest.agent_id,
+    role: manifest.role,
+    version: manifest.version,
+    deployment_type: manifest.deployment_type,
+    hardware_access: manifest.hardware_access,
+    model: manifest.model,
+    assistant_name: process.env.ASSISTANT_NAME ?? 'Andy',
+    fast_model: process.env.OPENROUTER_FAST_MODEL ?? process.env.FAST_MODEL ?? '(not set)',
+    powerful_model: process.env.GLM5_MODEL ?? '(not set)',
+    max_steps: parseInt(process.env.MAX_STEPS ?? '20', 10),
+    system_prompt: systemPrompt,
+    system_prompt_path: SYSTEM_PROMPT_PATH,
+  });
+});
+
+// PATCH /api/config — update editable fields (system_prompt only for now)
+route('PATCH', '/api/config', async (req, res) => {
+  let body: Record<string, unknown>;
+  try { body = await parseBody(req); }
+  catch { return badRequest(res, 'invalid JSON body'); }
+
+  if ('system_prompt' in body) {
+    const prompt = body.system_prompt;
+    if (prompt === null || prompt === '') {
+      // Clear the override
+      try { fs.unlinkSync(SYSTEM_PROMPT_PATH); } catch { /* already gone */ }
+    } else if (typeof prompt === 'string') {
+      fs.mkdirSync(STORE_DIR, { recursive: true });
+      fs.writeFileSync(SYSTEM_PROMPT_PATH, prompt, 'utf-8');
+    } else {
+      return badRequest(res, 'system_prompt must be a string or null');
+    }
+  }
+
+  json(res, { ok: true });
+});
+
 // ============================================================================
 // Data shape helpers
 // ============================================================================
@@ -444,7 +550,7 @@ export function handleApiRequest(
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
     });
     res.end();

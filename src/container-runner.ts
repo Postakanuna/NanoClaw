@@ -672,11 +672,14 @@ async function runGlm5Agent(
   const workDir = path.join(groupDir, 'workspace');
   fs.mkdirSync(workDir, { recursive: true });
 
-  // Optional custom system prompt from group folder
+  // System prompt: group-level > global store/system-prompt.md > undefined
   let systemPrompt: string | undefined;
-  const systemPromptPath = path.join(groupDir, 'SYSTEM.md');
-  if (fs.existsSync(systemPromptPath)) {
-    try { systemPrompt = fs.readFileSync(systemPromptPath, 'utf-8').trim(); } catch { /* ignore */ }
+  const groupSystemPath = path.join(groupDir, 'SYSTEM.md');
+  const globalSystemPath = path.join(process.env.STORE_DIR ?? 'store', 'system-prompt.md');
+  for (const p of [groupSystemPath, globalSystemPath]) {
+    if (fs.existsSync(p)) {
+      try { systemPrompt = fs.readFileSync(p, 'utf-8').trim(); break; } catch { /* ignore */ }
+    }
   }
 
   logger.info(

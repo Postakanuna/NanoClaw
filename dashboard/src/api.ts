@@ -170,3 +170,62 @@ export async function fetchAnalysis(taskId: string): Promise<TaskAnalysis> {
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json() as Promise<TaskAnalysis>;
 }
+
+export async function deleteMemoryById(id: string): Promise<void> {
+  const r = await fetch(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+}
+
+export async function addMemory(params: {
+  content: string;
+  memory_type: 'fact' | 'goal' | 'milestone';
+  category?: string;
+  importance?: number;
+}): Promise<{ id: string }> {
+  const r = await fetch('/api/memories', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json() as Promise<{ id: string }>;
+}
+
+export async function patchMemoryGoal(id: string, status: 'active' | 'completed' | 'abandoned'): Promise<void> {
+  const r = await fetch(`/api/memories/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ goal_status: status }),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+}
+
+export interface AgentConfig {
+  agent_id: string;
+  role: string;
+  version: string;
+  deployment_type: string;
+  hardware_access: string;
+  model: string;
+  assistant_name: string;
+  fast_model: string;
+  powerful_model: string;
+  max_steps: number;
+  system_prompt: string | null;
+  system_prompt_path: string;
+}
+
+export async function fetchConfig(): Promise<AgentConfig> {
+  const r = await fetch('/api/config');
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json() as Promise<AgentConfig>;
+}
+
+export async function patchConfig(data: { system_prompt?: string | null }): Promise<void> {
+  const r = await fetch('/api/config', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+}

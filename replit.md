@@ -163,12 +163,12 @@ Model Router: complex tasks → GLM-5 (powerful), simple → llama (fast).
 | 8 | Dashboard Backend API + SSE | ✅ Done |
 | 9 | Dashboard Frontend: SYSTEM view (Vite + React) + theme toggle | ✅ Done |
 | — | Bug fixes: injectedCount regex, goal XML extraction, source_task_id provenance | ✅ Done |
-| **9.5** | **Post-task Analyzer** | **NEXT** |
-| GCC-1 | OTA-structure in task_events (observation/thought/action payload fields) | Planned |
-| GCC-2 | Goal/milestone store (memory_type + goal_status in agent_memories) | Planned |
-| GCC-3 | Branch-merge for spawn_agent (structured sub-task result collection) | Planned |
-| 10 | Dashboard INSPECT: Task Case view + Step Replay Player | Planned |
-| 11 | Dashboard EVOLVE: Configure + Learn panel | Planned |
+| 9.5 | Post-task Analyzer | ✅ Done |
+| GCC-1 | OTA-structure in task_events (observation/thought/action payload fields) | ✅ Done |
+| GCC-2 | Goal/milestone store (memory_type + goal_status in agent_memories) | ✅ Done |
+| GCC-3 | Branch-merge for spawn_agent (BranchesPanel + onNavigate in INSPECT) | ✅ Done |
+| 10 | Dashboard INSPECT: Task Case view + Step Replay Player | ✅ Done |
+| 11 | Dashboard EVOLVE: Configure + Learn panel | ✅ Done |
 | 12 | Analyst Agent (needs 50+ completed tasks as training corpus) | Planned |
 
 ---
