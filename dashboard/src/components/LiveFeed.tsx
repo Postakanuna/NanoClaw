@@ -41,19 +41,36 @@ const EVENT_HINTS: Record<string, string> = {
 };
 
 function shortPayload(type: string, payload: Record<string, unknown>): string {
+  // OTA fields take priority for richer display
+  const thought = payload.thought ? `💭 ${String(payload.thought).slice(0, 80)}` : null;
+  const action  = payload.action  ? `⚡ ${String(payload.action).slice(0, 80)}`  : null;
+  const obs     = payload.observation ? `👁 ${String(payload.observation).slice(0, 80)}` : null;
+
   switch (type) {
-    case 'task:start':   return `trigger: ${String(payload.trigger ?? '').slice(0, 40)}`;
-    case 'task:finish':  return `outcome: ${payload.outcome} | ${payload.duration_ms}ms`;
-    case 'llm:call':     return `model: ${String(payload.model ?? '').split('/').pop()} | tokens: ${payload.tokens}`;
-    case 'tool:call':    return `${payload.tool}(${JSON.stringify(payload.args ?? {}).slice(0, 50)})`;
-    case 'tool:result':  return `${payload.tool} → ${String(payload.result ?? '').slice(0, 50)}`;
-    case 'memory:recall':return `${payload.count} memories for ${payload.user_id}`;
-    case 'decision':     return String(payload.reason ?? '').slice(0, 60);
-    case 'error':        return String(payload.message ?? '').slice(0, 60);
-    case 'agent:spawn':  return `spawning sub-agent for ${payload.task_id}`;
-    case 'agent:result': return `sub-agent done: ${payload.outcome}`;
-    case 'skill:inject': return `injected: ${payload.skill_name}`;
-    default:             return JSON.stringify(payload).slice(0, 60);
+    case 'task:start':
+      return obs ?? `query: ${String(payload.query_preview ?? '').slice(0, 60)}`;
+    case 'task:finish':
+      return action ?? `outcome: ${payload.status} | ${payload.duration_ms}ms`;
+    case 'llm:call':
+      return action ?? `model: ${String(payload.model ?? '').split('/').pop()} | tokens: ${payload.prompt_tokens}`;
+    case 'tool:call':
+      return action ?? `${payload.tool}(${String(payload.args_preview ?? '').slice(0, 60)})`;
+    case 'tool:result':
+      return obs ?? `${payload.tool} → ${String(payload.result_preview ?? '').slice(0, 60)}`;
+    case 'memory:recall':
+      return obs ?? `${payload.injected_count} memories injected`;
+    case 'decision':
+      return (thought && action) ? `${thought} → ${action}` : (action ?? String(payload.reason ?? '').slice(0, 60));
+    case 'error':
+      return obs ?? String(payload.message ?? '').slice(0, 60);
+    case 'agent:spawn':
+      return `spawning sub-agent for ${payload.task_id}`;
+    case 'agent:result':
+      return `sub-agent done: ${payload.outcome}`;
+    case 'skill:inject':
+      return obs ?? `injected skill`;
+    default:
+      return JSON.stringify(payload).slice(0, 60);
   }
 }
 

@@ -248,13 +248,22 @@ CREATE TABLE task_analyses (
 
 ---
 
-## GCC Borrowings (planned after Stage 9.5)
+## GCC Borrowings
 
-From Git Context Controller analysis — 3 applicable patterns:
+From Git Context Controller analysis — 3 patterns:
 
-**GCC-1: OTA-structure** — add `observation`/`thought`/`action` optional fields to task_events payload.
-No schema change (payload is JSON blob). Changes: loop.ts emits thought=LLM reasoning before tool call,
-observation=tool result after. Enables INSPECT view step-by-step replay.
+**GCC-1: OTA-structure** — DONE. `observation`/`thought`/`action` fields added to task_events payload in loop.ts.
+- `task:start` → `observation`: user query
+- `memory:recall` → `observation`: recalled memories text
+- `skill:inject` → `observation`: skill content preview
+- `decision` → `thought` + `action`: model selection reasoning
+- `llm:call` → `action`: "llm_call step=N model=X"
+- After LLM response → `lastThought` captured (LLM's intermediate reasoning text)
+- `tool:call` → `thought` (LLM reasoning) + `action` (tool(args))
+- `tool:result` → `observation`: tool output preview
+- `error` → `observation`: error details
+- `task:finish` → `thought` (reply preview for success) + `action` (sent_reply / task_aborted / task_limit_reached)
+- LiveFeed `shortPayload` updated to show OTA emojis (👁 thought 💭 action ⚡) when present
 
 **GCC-2: Goal/milestone store** — new columns `memory_type` (`fact`|`goal`|`milestone`)
 and `goal_status` (`active`|`completed`|`abandoned`) in agent_memories. Active goals always
