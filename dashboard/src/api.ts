@@ -15,6 +15,15 @@ export interface AgentInfo {
   started_at: string;
 }
 
+export interface BranchResult {
+  child_task_id: string;
+  role: string;
+  status: 'success' | 'error' | 'timeout';
+  steps: number;
+  duration_ms: number;
+  result_preview: string;
+}
+
 export interface TaskSummary {
   task_id: string;
   parent_task_id: string | null;
@@ -35,6 +44,7 @@ export interface TaskSummary {
   memory_used: number;
   config_snapshot: Record<string, unknown> | null;
   analysis_score: number | null;
+  branches: BranchResult[];
 }
 
 export interface RuleFinding {

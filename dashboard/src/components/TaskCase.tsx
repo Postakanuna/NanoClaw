@@ -4,6 +4,7 @@ import {
   fetchMemories,
   fetchTaskDetail,
   postAnnotation,
+  type BranchResult,
   type MemoryItem,
   type TaskAnalysis,
   type TaskAnnotation,
@@ -63,7 +64,7 @@ const EVENT_COLOR: Record<string, string> = {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export default function TaskCase({ taskId }: { taskId: string }) {
+export default function TaskCase({ taskId, onNavigate }: { taskId: string; onNavigate?: (id: string) => void }) {
   const [detail, setDetail]     = useState<TaskDetail | null>(null);
   const [analysis, setAnalysis] = useState<TaskAnalysis | null>(null);
   const [captured, setCaptured] = useState<MemoryItem[]>([]);
@@ -96,8 +97,10 @@ export default function TaskCase({ taskId }: { taskId: string }) {
   if (error)   return <div className="tc-state tc-error">⚠ {error}</div>;
   if (!detail) return <div className="tc-state">Task not found</div>;
 
-  const { summary, events, annotations } = detail;
+  const { summary, events, annotations, children } = detail;
   const recallEvent = events.find(e => e.type === 'memory:recall');
+  const branches = summary.branches ?? [];
+  const hasBranches = branches.length > 0 || children.length > 0;
 
   return (
     <div className="task-case">
@@ -110,6 +113,13 @@ export default function TaskCase({ taskId }: { taskId: string }) {
           taskId={taskId}
         />
         <ReplayPlayer events={events} startedAt={summary.started_at} />
+        {hasBranches && (
+          <BranchesPanel
+            branches={branches}
+            children={children}
+            onNavigate={onNavigate}
+          />
+        )}
         {analysis && !analysis.pending && (
           <AnalysisPanel analysis={analysis} />
         )}
@@ -419,6 +429,85 @@ function AnalysisPanel({ analysis }: { analysis: TaskAnalysis }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Branches Panel ────────────────────────────────────────────────────────────
+
+const ROLE_ICON: Record<string, string> = {
+  researcher: '🔍',
+  coder:      '💻',
+  analyst:    '📊',
+  writer:     '✍️',
+  shell:      '⚙️',
+};
+
+const BRANCH_STATUS_COLOR: Record<string, string> = {
+  success: 'var(--green)',
+  error:   'var(--red)',
+  timeout: 'var(--yellow)',
+};
+
+function BranchesPanel({ branches, children, onNavigate }: {
+  branches: BranchResult[];
+  children: TaskSummary[];
+  onNavigate?: (id: string) => void;
+}) {
+  const previewMap = new Map(branches.map(b => [b.child_task_id, b.result_preview]));
+  const childIds = new Set(children.map(c => c.task_id));
+  const branchesOnly = branches.filter(b => !childIds.has(b.child_task_id));
+
+  return (
+    <div className="tc-section tc-branches">
+      <div className="tc-section-title">
+        Branches
+        <span className="tc-branch-count">{children.length + branchesOnly.length}</span>
+        <span className="tc-hint"> sub-agents spawned</span>
+      </div>
+
+      <div className="tc-branch-list">
+        {children.map(child => {
+          const preview = previewMap.get(child.task_id);
+          const statusColor = BRANCH_STATUS_COLOR[child.outcome ?? ''] ?? 'var(--text-dim)';
+          const role = (child.config_snapshot?.role as string) ?? 'sub-agent';
+          const roleIcon = ROLE_ICON[role] ?? '🤖';
+          const canNav = !!onNavigate;
+          return (
+            <div
+              key={child.task_id}
+              className={`tc-branch-item ${canNav ? 'tc-branch-nav' : ''}`}
+              onClick={() => onNavigate?.(child.task_id)}
+              title={canNav ? `Open task ${child.task_id.slice(0, 8)}` : undefined}
+            >
+              <div className="tc-branch-header">
+                <span className="tc-branch-role">{roleIcon} {role}</span>
+                <span className="tc-branch-status" style={{ color: statusColor }}>{child.outcome ?? 'running'}</span>
+                <span className="tc-branch-meta">{child.steps_count} steps · {fmtMs(child.duration_ms)}</span>
+                <span className="tc-branch-id">{child.task_id.slice(0, 8)}</span>
+                {canNav && <span className="tc-branch-arrow">→</span>}
+              </div>
+              {preview && <div className="tc-branch-preview">{preview}</div>}
+            </div>
+          );
+        })}
+
+        {branchesOnly.map(b => {
+          const roleIcon = ROLE_ICON[b.role] ?? '🤖';
+          const statusColor = BRANCH_STATUS_COLOR[b.status] ?? 'var(--text-dim)';
+          return (
+            <div key={b.child_task_id} className="tc-branch-item">
+              <div className="tc-branch-header">
+                <span className="tc-branch-role">{roleIcon} {b.role}</span>
+                <span className="tc-branch-status" style={{ color: statusColor }}>{b.status}</span>
+                <span className="tc-branch-meta">{b.steps} steps · {fmtMs(b.duration_ms)}</span>
+                <span className="tc-branch-id">{b.child_task_id.slice(0, 8)}</span>
+              </div>
+              {b.result_preview && <div className="tc-branch-preview">{b.result_preview}</div>}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

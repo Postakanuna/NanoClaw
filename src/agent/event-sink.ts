@@ -8,6 +8,7 @@
  */
 
 import {
+  appendBranchResult,
   insertAnnotation,
   insertTaskEvent,
   insertTaskSummaryStart,
@@ -155,6 +156,26 @@ function handleEvent(event: AgentEvent): void {
       });
       if ((payload.error_type as string) === 'validation_error') {
         acc.retries++;
+      }
+      break;
+    }
+
+    // GCC-3: when a sub-agent finishes, record its branch result in the parent's summary
+    case 'agent:result': {
+      const parentTaskId = task_id; // agent:result is emitted on the parent task_id
+      const role = (payload.role as string) ?? 'unknown';
+      const childTaskId = (payload.child_task_id as string) ?? '';
+      const status = (payload.status as 'success' | 'error' | 'timeout') ?? 'error';
+      const steps = (payload.steps as number) ?? 0;
+      const duration_ms = (payload.duration_ms as number) ?? 0;
+      const result_preview = ((payload.result_preview as string) ?? '').slice(0, 300);
+
+      if (childTaskId) {
+        try {
+          appendBranchResult(parentTaskId, { child_task_id: childTaskId, role, status, steps, duration_ms, result_preview });
+        } catch (err) {
+          logger.warn({ err, parentTaskId, childTaskId }, '[sink] appendBranchResult failed');
+        }
       }
       break;
     }

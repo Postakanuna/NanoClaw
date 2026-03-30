@@ -551,3 +551,96 @@
   flex-shrink: 0;
   font-family: monospace;
 }
+
+/* ── Branches Panel ──────────────────────────────────────────────────────────── */
+
+.tc-branches .tc-branch-count {
+  margin-left: 6px;
+  background: var(--accent);
+  color: #000;
+  border-radius: 3px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.tc-branches .tc-hint {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.tc-branch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-branch-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+}
+
+.tc-branch-item.tc-branch-nav {
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.tc-branch-item.tc-branch-nav:hover {
+  border-color: var(--accent);
+  background: var(--surface2);
+}
+
+.tc-branch-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.tc-branch-role {
+  font-weight: 600;
+  color: var(--text);
+  min-width: 90px;
+}
+
+.tc-branch-status {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tc-branch-meta {
+  color: var(--text-dim);
+  font-size: 10px;
+  margin-left: auto;
+}
+
+.tc-branch-id {
+  font-family: monospace;
+  font-size: 9px;
+  color: var(--text-dim);
+}
+
+.tc-branch-arrow {
+  color: var(--accent);
+  font-size: 12px;
+  margin-left: 4px;
+}
+
+.tc-branch-preview {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.45;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}

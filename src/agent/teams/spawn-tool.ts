@@ -178,6 +178,7 @@ export function makeSpawnTool(
           status: result.status,
           steps: result.steps,
           duration_ms: result.duration_ms,
+          result_preview: (result.reply ?? '').slice(0, 300),
         },
       });
 

@@ -234,6 +234,9 @@ function createSchema(database: Database.Database): void {
   try { database.exec(`ALTER TABLE agent_memories ADD COLUMN source_task_id TEXT`); } catch { /* exists */ }
   try { database.exec(`ALTER TABLE task_run_logs ADD COLUMN error_type TEXT`); } catch { /* exists */ }
 
+  // GCC-3: Branch-merge for spawn_agent
+  try { database.exec(`ALTER TABLE task_summaries ADD COLUMN branches TEXT DEFAULT '[]'`); } catch { /* exists */ }
+
   // GCC-2: Goal/milestone store
   try { database.exec(`ALTER TABLE agent_memories ADD COLUMN memory_type TEXT DEFAULT 'fact'`); } catch { /* exists */ }
   try { database.exec(`ALTER TABLE agent_memories ADD COLUMN goal_status TEXT`); } catch { /* exists */ }
@@ -1080,6 +1083,16 @@ export function getRecentTaskEvents(group_id: string, limit = 100): TaskEventRow
 // Task Summaries — Этап 7
 // ============================================================================
 
+// GCC-3: structured branch result stored in parent task_summaries.branches
+export interface BranchResult {
+  child_task_id: string;
+  role: string;
+  status: 'success' | 'error' | 'timeout';
+  steps: number;
+  duration_ms: number;
+  result_preview: string;
+}
+
 export interface TaskSummaryRow {
   task_id: string;
   parent_task_id: string | null;
@@ -1099,6 +1112,7 @@ export interface TaskSummaryRow {
   model_powerful: number;
   memory_used: number;
   config_snapshot: string;
+  branches: string;
 }
 
 export function insertTaskSummaryStart(
@@ -1169,6 +1183,22 @@ export function getTaskSummaries(
 export function getTaskSummary(task_id: string): TaskSummaryRow | undefined {
   return db.prepare(`SELECT * FROM task_summaries WHERE task_id = ?`)
     .get(task_id) as TaskSummaryRow | undefined;
+}
+
+export function getChildTaskSummaries(parent_task_id: string): TaskSummaryRow[] {
+  return db.prepare(`
+    SELECT * FROM task_summaries
+    WHERE parent_task_id = ?
+    ORDER BY started_at ASC
+  `).all(parent_task_id) as TaskSummaryRow[];
+}
+
+export function appendBranchResult(parent_task_id: string, branch: BranchResult): void {
+  db.prepare(`
+    UPDATE task_summaries
+    SET branches = json_insert(COALESCE(branches, '[]'), '$[#]', json(?))
+    WHERE task_id = ?
+  `).run(JSON.stringify(branch), parent_task_id);
 }
 
 export function getAllTaskSummaries(limit = 100, offset = 0): TaskSummaryRow[] {

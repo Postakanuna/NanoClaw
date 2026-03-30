@@ -121,7 +121,7 @@ export default function InspectView() {
 
       <div className="iv-right">
         {selectedId
-          ? <TaskCase key={selectedId} taskId={selectedId} />
+          ? <TaskCase key={selectedId} taskId={selectedId} onNavigate={id => setSelectedId(id)} />
           : (
             <div className="iv-placeholder">
               <div className="iv-ph-icon">↖</div>

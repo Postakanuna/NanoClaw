@@ -19,6 +19,7 @@ import {
   getAllMemories,
   getAllTaskSummaries,
   getAnnotations,
+  getChildTaskSummaries,
   getMemoriesBySourceTask,
   getTaskAnalysis,
   getTaskAnalysisScores,
@@ -26,6 +27,7 @@ import {
   getTaskSummaries,
   getTaskSummary,
   insertAnnotation,
+  BranchResult,
   TaskSummaryRow,
 } from '../db.js';
 import { getManifest } from '../agent-manifest.js';
@@ -168,12 +170,13 @@ route('GET', '/api/tasks/:id', (_req, res, params) => {
 
   const events = cached(`events:${params.id}`, () => getTaskEvents(params.id));
   const annotations = getAnnotations(params.id);
+  const children = getChildTaskSummaries(params.id).map(summarizeRow);
 
   json(res, {
     summary: summarizeRow(summary),
     events: events.map(parseEventRow),
     annotations,
-    children: [], // sub-agent children fetched separately
+    children,
   });
 });
 
@@ -407,6 +410,7 @@ function summarizeRow(r: TaskSummaryRow) {
     model_powerful: r.model_powerful,
     memory_used: r.memory_used,
     config_snapshot: tryParse<Record<string, unknown>>(r.config_snapshot, {}),
+    branches: tryParse<BranchResult[]>((r as TaskSummaryRow & { branches?: string }).branches ?? '[]', []),
   };
 }
 
