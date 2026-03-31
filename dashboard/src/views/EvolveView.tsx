@@ -10,6 +10,7 @@ import {
   type AgentConfig,
 } from '../api';
 import { Tooltip } from '../components/Tooltip';
+import { useLang } from '../LangContext';
 import './EvolveView.css';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -21,6 +22,7 @@ type MemoryTypeFilter = 'all' | 'fact' | 'goal' | 'milestone';
 
 export default function EvolveView() {
   const [tab, setTab] = useState<EvolveTab>('learn');
+  const { t } = useLang();
 
   return (
     <div className="evolve-view">
@@ -29,15 +31,15 @@ export default function EvolveView() {
           className={`ev-tab ${tab === 'learn' ? 'active' : ''}`}
           onClick={() => setTab('learn')}
         >
-          Learn
-          <span className="ev-tab-sub"> memory</span>
+          {t('tab_learn')}
+          <span className="ev-tab-sub"> {t('tab_learn_sub')}</span>
         </button>
         <button
           className={`ev-tab ${tab === 'configure' ? 'active' : ''}`}
           onClick={() => setTab('configure')}
         >
-          Configure
-          <span className="ev-tab-sub"> agent</span>
+          {t('tab_configure')}
+          <span className="ev-tab-sub"> {t('tab_configure_sub')}</span>
         </button>
       </div>
 
@@ -93,6 +95,7 @@ function LearnPanel() {
   const [showAdd, setShowAdd] = useState(false);
   const [error, setError]     = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { t } = useLang();
 
   const load = useCallback((q: string, f: MemoryTypeFilter) => {
     setLoading(true);
@@ -119,7 +122,7 @@ function LearnPanel() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Delete this memory?')) return;
+    if (!confirm(t('confirm_delete_memory'))) return;
     await deleteMemoryById(id);
     load(search, filter);
   };
@@ -136,7 +139,7 @@ function LearnPanel() {
         <input
           className="ev-search"
           type="text"
-          placeholder="Search memories…"
+          placeholder={t('search_memories')}
           value={search}
           onChange={e => handleSearch(e.target.value)}
         />
@@ -155,7 +158,7 @@ function LearnPanel() {
           {loading ? '…' : `${items.length} / ${total}`}
         </div>
         <button className="ev-add-btn" onClick={() => setShowAdd(v => !v)}>
-          {showAdd ? '× cancel' : '+ add'}
+          {showAdd ? `× ${t('cancel')}` : `+ ${t('add')}`}
         </button>
       </div>
 
@@ -170,7 +173,7 @@ function LearnPanel() {
       {/* Memory list */}
       {!loading && items.length === 0 && (
         <div className="ev-empty">
-          {search ? 'No memories match that search.' : 'No memories yet.'}
+          {search ? t('no_mem_match') : t('no_memories_yet')}
         </div>
       )}
 
@@ -199,6 +202,7 @@ function MemoryCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const isGoalType = item.memory_type !== 'fact';
+  const { t } = useLang();
 
   return (
     <div className={`ev-mem-card ev-mem-${item.memory_type}`}>
@@ -226,26 +230,26 @@ function MemoryCard({
           </Tooltip>
         </span>
         <span className="ev-mem-meta">
-          <span>{item.access_count}× used</span>
+          <span>{item.access_count}× {t('used')}</span>
           <span>{relTime(item.created_at)}</span>
         </span>
         <div className="ev-mem-actions">
           {isGoalType && item.goal_status === 'active' && (
             <>
-              <Tooltip text="Mark completed">
+              <Tooltip text={t('mark_completed')}>
                 <button className="ev-act-btn ev-act-done" onClick={() => onGoalStatus(item.id, 'completed')}>✓</button>
               </Tooltip>
-              <Tooltip text="Abandon">
+              <Tooltip text={t('abandon')}>
                 <button className="ev-act-btn ev-act-abandon" onClick={() => onGoalStatus(item.id, 'abandoned')}>✗</button>
               </Tooltip>
             </>
           )}
           {isGoalType && item.goal_status !== 'active' && (
-            <Tooltip text="Reopen">
+            <Tooltip text={t('reopen')}>
               <button className="ev-act-btn ev-act-reopen" onClick={() => onGoalStatus(item.id, 'active')}>↺</button>
             </Tooltip>
           )}
-          <Tooltip text="Delete">
+          <Tooltip text={t('delete')}>
             <button className="ev-act-btn ev-act-del" onClick={onDelete}>🗑</button>
           </Tooltip>
         </div>
@@ -260,7 +264,7 @@ function MemoryCard({
 
       {item.source_task_id && (
         <div className="ev-mem-source">
-          from task <code>{item.source_task_id.slice(0, 8)}</code>
+          {t('from_task')} <code>{item.source_task_id.slice(0, 8)}</code>
         </div>
       )}
     </div>
@@ -274,6 +278,7 @@ function AddMemoryForm({ onAdded }: { onAdded: () => void }) {
   const [importance, setImportance] = useState(0.5);
   const [saving, setSaving]     = useState(false);
   const [error, setError]       = useState<string | null>(null);
+  const { t } = useLang();
 
   const save = async () => {
     if (!content.trim()) return;
@@ -300,13 +305,13 @@ function AddMemoryForm({ onAdded }: { onAdded: () => void }) {
         <input
           className="ev-add-cat"
           type="text"
-          placeholder="category"
+          placeholder={t('category')}
           value={category}
           onChange={e => setCategory(e.target.value)}
           maxLength={30}
         />
         <div className="ev-add-imp-wrap">
-          <label className="ev-add-imp-label">imp {importance.toFixed(2)}</label>
+          <label className="ev-add-imp-label">{t('imp')} {importance.toFixed(2)}</label>
           <input
             type="range"
             min={0}
@@ -320,7 +325,7 @@ function AddMemoryForm({ onAdded }: { onAdded: () => void }) {
       <div className="ev-add-row">
         <textarea
           className="ev-add-content"
-          placeholder="Memory content…"
+          placeholder={t('memory_content')}
           value={content}
           onChange={e => setContent(e.target.value)}
           rows={3}
@@ -333,7 +338,7 @@ function AddMemoryForm({ onAdded }: { onAdded: () => void }) {
           onClick={save}
           disabled={saving || !content.trim()}
         >
-          {saving ? 'Saving…' : 'Save memory'}
+          {saving ? t('saving') : t('save_memory')}
         </button>
       </div>
     </div>
@@ -350,6 +355,7 @@ function ConfigurePanel() {
   const [promptDirty, setPromptDirty] = useState(false);
   const [saving, setSaving]     = useState(false);
   const [saved, setSaved]       = useState(false);
+  const { t } = useLang();
 
   useEffect(() => {
     fetchConfig()
@@ -376,7 +382,7 @@ function ConfigurePanel() {
     }
   };
 
-  if (loading) return <div className="ev-state">Loading config…</div>;
+  if (loading) return <div className="ev-state">{t('loading_config')}</div>;
   if (error)   return <div className="ev-state ev-error">⚠ {error}</div>;
   if (!config) return null;
 
@@ -384,42 +390,41 @@ function ConfigurePanel() {
     <div className="ev-configure">
       {/* Agent identity */}
       <section className="ev-config-section">
-        <div className="ev-section-title">Agent Identity</div>
+        <div className="ev-section-title">{t('agent_identity')}</div>
         <div className="ev-config-grid">
-          <ConfigRow label="Name" value={config.assistant_name} />
-          <ConfigRow label="Role" value={config.role} />
-          <ConfigRow label="Version" value={config.version} />
-          <ConfigRow label="Agent ID" value={config.agent_id} mono />
-          <ConfigRow label="Deployment" value={config.deployment_type} />
-          <ConfigRow label="Hardware" value={config.hardware_access} />
+          <ConfigRow label={t('cfg_name')} value={config.assistant_name} />
+          <ConfigRow label={t('cfg_role')} value={config.role} />
+          <ConfigRow label={t('cfg_version')} value={config.version} />
+          <ConfigRow label={t('cfg_agent_id')} value={config.agent_id} mono />
+          <ConfigRow label={t('cfg_deployment')} value={config.deployment_type} />
+          <ConfigRow label={t('cfg_hardware')} value={config.hardware_access} />
         </div>
       </section>
 
       {/* Models */}
       <section className="ev-config-section">
-        <div className="ev-section-title">Models</div>
+        <div className="ev-section-title">{t('models')}</div>
         <div className="ev-config-grid">
-          <ConfigRow label="Primary (GLM)" value={config.powerful_model} mono />
-          <ConfigRow label="Fast (OpenRouter)" value={config.fast_model} mono />
-          <ConfigRow label="Max steps" value={String(config.max_steps)} />
+          <ConfigRow label={t('cfg_primary')} value={config.powerful_model} mono />
+          <ConfigRow label={t('cfg_fast')} value={config.fast_model} mono />
+          <ConfigRow label={t('cfg_max_steps')} value={String(config.max_steps)} />
         </div>
         <div className="ev-config-note">
-          Model settings are read from environment variables.
-          To change, update secrets and restart the agent.
+          {t('model_settings_note')}
         </div>
       </section>
 
       {/* System prompt */}
       <section className="ev-config-section ev-prompt-section">
         <div className="ev-section-title">
-          System Prompt Override
+          {t('system_prompt_override')}
           <span className="ev-section-sub">
-            {' '}— stored at <code>{config.system_prompt_path}</code>, applied on next task
+            {' '}— {t('stored_at')} <code>{config.system_prompt_path}</code>, {t('applied_next')}
           </span>
         </div>
         <textarea
           className="ev-prompt-editor"
-          placeholder="Leave empty to use the default built-in prompt.&#10;&#10;This override applies to all new tasks from the main chat."
+          placeholder={t('prompt_placeholder')}
           value={prompt}
           rows={12}
           onChange={e => { setPrompt(e.target.value); setPromptDirty(true); setSaved(false); }}
@@ -427,24 +432,24 @@ function ConfigurePanel() {
         />
         <div className="ev-prompt-footer">
           {promptDirty && (
-            <span className="ev-prompt-dirty">unsaved changes</span>
+            <span className="ev-prompt-dirty">{t('unsaved_changes')}</span>
           )}
           {saved && (
-            <span className="ev-prompt-saved">✓ saved</span>
+            <span className="ev-prompt-saved">✓ {t('saved_ok')}</span>
           )}
           <button
             className="ev-save-btn"
             onClick={savePrompt}
             disabled={saving || !promptDirty}
           >
-            {saving ? 'Saving…' : 'Save prompt'}
+            {saving ? t('saving') : t('save_prompt')}
           </button>
           {prompt && (
             <button
               className="ev-clear-btn"
               onClick={() => { setPrompt(''); setPromptDirty(true); setSaved(false); }}
             >
-              clear
+              {t('prompt_clear')}
             </button>
           )}
         </div>

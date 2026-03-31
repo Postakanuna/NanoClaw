@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import SystemView from './views/SystemView';
 import InspectView from './views/InspectView';
 import EvolveView from './views/EvolveView';
+import { LangProvider, useLang } from './LangContext';
 import './App.css';
 
 type Mode = 'SYSTEM' | 'INSPECT' | 'EVOLVE';
@@ -21,9 +22,10 @@ function useTheme(): [Theme, () => void] {
   return [theme, toggle];
 }
 
-export default function App() {
+function AppInner() {
   const [mode, setMode] = useState<Mode>('SYSTEM');
   const [theme, toggleTheme] = useTheme();
+  const { lang, t, toggle: toggleLang } = useLang();
 
   return (
     <div className="app">
@@ -46,9 +48,17 @@ export default function App() {
         </nav>
         <div className="topbar-right">
           <button
+            className="lang-toggle"
+            onClick={toggleLang}
+            title={lang === 'en' ? 'Switch to Russian' : 'Переключить на английский'}
+            aria-label="Toggle language"
+          >
+            {lang === 'en' ? 'RU' : 'EN'}
+          </button>
+          <button
             className="theme-toggle"
             onClick={toggleTheme}
-            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={theme === 'dark' ? t('light_theme') : t('dark_theme')}
             aria-label="Toggle theme"
           >
             {theme === 'dark' ? '☀' : '☾'}
@@ -63,5 +73,13 @@ export default function App() {
         {mode === 'EVOLVE'  && <EvolveView />}
       </main>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LangProvider>
+      <AppInner />
+    </LangProvider>
   );
 }

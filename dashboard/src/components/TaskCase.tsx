@@ -13,6 +13,7 @@ import {
   type TaskSummary,
 } from '../api';
 import { Tooltip } from './Tooltip';
+import { useLang } from '../LangContext';
 import './TaskCase.css';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -93,9 +94,10 @@ export default function TaskCase({ taskId, onNavigate }: { taskId: string; onNav
     return () => { alive = false; };
   }, [taskId]);
 
-  if (loading) return <div className="tc-state">Loading task…</div>;
+  const { t } = useLang();
+  if (loading) return <div className="tc-state">{t('loading_task')}</div>;
   if (error)   return <div className="tc-state tc-error">⚠ {error}</div>;
-  if (!detail) return <div className="tc-state">Task not found</div>;
+  if (!detail) return <div className="tc-state">{t('task_not_found')}</div>;
 
   const { summary, events, annotations, children } = detail;
   const recallEvent = events.find(e => e.type === 'memory:recall');
@@ -151,6 +153,7 @@ function SummaryHeader({ summary, analysis }: {
     ?? '—';
   const modelShort = model.split('/').pop() ?? model;
 
+  const { t } = useLang();
   return (
     <div className="tc-header">
       <div className="tc-goal" title={summary.goal ?? summary.task_id}>
@@ -166,7 +169,7 @@ function SummaryHeader({ summary, analysis }: {
         <span className="tc-meta-sep">·</span>
         <span className="tc-meta">{fmtMs(summary.duration_ms)}</span>
         <span className="tc-meta-sep">·</span>
-        <span className="tc-meta">{summary.steps_count} steps</span>
+        <span className="tc-meta">{summary.steps_count} {t('steps')}</span>
         <span className="tc-meta-sep">·</span>
         <span className="tc-meta" title={model}>{modelShort}</span>
         {summary.tokens_est > 0 && (
@@ -199,34 +202,35 @@ function MemoryChain({ recallEvent, captured, taskId }: {
   const injectedCount = (recallEvent?.payload.injected_count as number) ?? 0;
   const recallPreview = (recallEvent?.payload.preview as string | null) ?? null;
 
+  const { t } = useLang();
   return (
     <div className="tc-section">
       <div className="tc-section-title">
-        Memory Chain
-        <Tooltip text={"What the agent recalled at start (injected into the prompt) →\nvs. what new facts it captured during this task."} position="right">
+        {t('memory_chain')}
+        <Tooltip text={t('hint_memory_chain')} position="right">
           <span className="tc-hint">?</span>
         </Tooltip>
       </div>
       <div className="tc-memory-chain">
         <div className="tc-mem-box tc-mem-recalled">
-          <div className="tc-mem-label">recalled</div>
+          <div className="tc-mem-label">{t('recalled')}</div>
           <div className="tc-mem-count" style={{ color: injectedCount > 0 ? 'var(--accent)' : 'var(--text-dim)' }}>
-            {injectedCount} {injectedCount === 1 ? 'fact' : 'facts'}
+            {injectedCount} {injectedCount === 1 ? t('fact') : t('facts')}
           </div>
           {recallPreview && (
             <div className="tc-mem-preview">{recallPreview.slice(0, 200)}</div>
           )}
           {!recallPreview && injectedCount === 0 && (
-            <div className="tc-mem-preview tc-mem-empty">no memories recalled</div>
+            <div className="tc-mem-preview tc-mem-empty">{t('no_memories_recalled')}</div>
           )}
         </div>
 
         <div className="tc-mem-arrow">→</div>
 
         <div className="tc-mem-box tc-mem-captured">
-          <div className="tc-mem-label">captured</div>
+          <div className="tc-mem-label">{t('captured')}</div>
           <div className="tc-mem-count" style={{ color: captured.length > 0 ? 'var(--green)' : 'var(--text-dim)' }}>
-            {captured.length} {captured.length === 1 ? 'fact' : 'facts'}
+            {captured.length} {captured.length === 1 ? t('fact') : t('facts')}
           </div>
           {captured.length > 0 ? (
             <div className="tc-mem-items">
@@ -243,7 +247,7 @@ function MemoryChain({ recallEvent, captured, taskId }: {
               )}
             </div>
           ) : (
-            <div className="tc-mem-preview tc-mem-empty">no facts captured</div>
+            <div className="tc-mem-preview tc-mem-empty">{t('no_facts_captured')}</div>
           )}
         </div>
       </div>
@@ -299,24 +303,25 @@ function ReplayPlayer({ events, startedAt }: {
 
   const visibleEvents = playhead !== null ? events.slice(0, playhead + 1) : events;
 
+  const { t } = useLang();
   return (
     <div className="tc-section">
       <div className="tc-section-title">
-        Replay
-        <Tooltip text={"Step-by-step timeline of the agent loop.\n👁 observation — what the agent saw\n💭 thought — LLM reasoning\n⚡ action — what was executed"} position="right">
+        {t('replay')}
+        <Tooltip text={t('hint_replay')} position="right">
           <span className="tc-hint">?</span>
         </Tooltip>
         <div className="tc-replay-controls">
           {!playing && playhead === null && (
-            <button className="tc-replay-btn" onClick={startReplay}>▶ animate</button>
+            <button className="tc-replay-btn" onClick={startReplay}>▶ {t('animate')}</button>
           )}
           {(playing || playhead !== null) && (
-            <button className="tc-replay-btn" onClick={stopReplay}>✕ reset</button>
+            <button className="tc-replay-btn" onClick={stopReplay}>✕ {t('reset')}</button>
           )}
           {playing && (
             <button className="tc-replay-btn" onClick={() => setPlaying(false)}>⏸</button>
           )}
-          <span className="tc-replay-count">{events.length} events</span>
+          <span className="tc-replay-count">{events.length} {t('events')}</span>
         </div>
       </div>
 
@@ -386,17 +391,18 @@ function ReplayPlayer({ events, startedAt }: {
 
 function AnalysisPanel({ analysis }: { analysis: TaskAnalysis }) {
   const [open, setOpen] = useState(false);
+  const { t } = useLang();
 
   return (
     <div className="tc-section">
       <div className="tc-section-title tc-clickable" onClick={() => setOpen(o => !o)}>
-        Analysis
+        {t('analysis')}
         {analysis.score !== null && (
           <span className="tc-score-chip" style={{ color: scoreColor(analysis.score) }}>
             {analysis.score}/10
           </span>
         )}
-        {analysis.flagged && <span className="tc-flag">⚑ flagged</span>}
+        {analysis.flagged && <span className="tc-flag">⚑ {t('flagged')}</span>}
         <span className="tc-chevron">{open ? '▴' : '▾'}</span>
       </div>
 
@@ -412,7 +418,7 @@ function AnalysisPanel({ analysis }: { analysis: TaskAnalysis }) {
               ))}
             </div>
           ) : (
-            <div className="tc-no-rules">No rules fired — clean execution</div>
+            <div className="tc-no-rules">{t('no_rules_fired')}</div>
           )}
 
           {analysis.report && (
@@ -421,7 +427,7 @@ function AnalysisPanel({ analysis }: { analysis: TaskAnalysis }) {
 
           {analysis.recommendations.length > 0 && (
             <div className="tc-recs">
-              <div className="tc-recs-label">Recommendations</div>
+              <div className="tc-recs-label">{t('recommendations')}</div>
               {analysis.recommendations.map((r, i) => (
                 <div key={i} className="tc-rec">→ {r}</div>
               ))}
@@ -457,13 +463,14 @@ function BranchesPanel({ branches, children, onNavigate }: {
   const previewMap = new Map(branches.map(b => [b.child_task_id, b.result_preview]));
   const childIds = new Set(children.map(c => c.task_id));
   const branchesOnly = branches.filter(b => !childIds.has(b.child_task_id));
+  const { t } = useLang();
 
   return (
     <div className="tc-section tc-branches">
       <div className="tc-section-title">
-        Branches
+        {t('branches')}
         <span className="tc-branch-count">{children.length + branchesOnly.length}</span>
-        <span className="tc-hint"> sub-agents spawned</span>
+        <span className="tc-hint"> {t('sub_agents_spawned')}</span>
       </div>
 
       <div className="tc-branch-list">
@@ -478,12 +485,12 @@ function BranchesPanel({ branches, children, onNavigate }: {
               key={child.task_id}
               className={`tc-branch-item ${canNav ? 'tc-branch-nav' : ''}`}
               onClick={() => onNavigate?.(child.task_id)}
-              title={canNav ? `Open task ${child.task_id.slice(0, 8)}` : undefined}
+              title={canNav ? `${t('open_task')} ${child.task_id.slice(0, 8)}` : undefined}
             >
               <div className="tc-branch-header">
                 <span className="tc-branch-role">{roleIcon} {role}</span>
                 <span className="tc-branch-status" style={{ color: statusColor }}>{child.outcome ?? 'running'}</span>
-                <span className="tc-branch-meta">{child.steps_count} steps · {fmtMs(child.duration_ms)}</span>
+                <span className="tc-branch-meta">{child.steps_count} {t('steps')} · {fmtMs(child.duration_ms)}</span>
                 <span className="tc-branch-id">{child.task_id.slice(0, 8)}</span>
                 {canNav && <span className="tc-branch-arrow">→</span>}
               </div>
@@ -500,7 +507,7 @@ function BranchesPanel({ branches, children, onNavigate }: {
               <div className="tc-branch-header">
                 <span className="tc-branch-role">{roleIcon} {b.role}</span>
                 <span className="tc-branch-status" style={{ color: statusColor }}>{b.status}</span>
-                <span className="tc-branch-meta">{b.steps} steps · {fmtMs(b.duration_ms)}</span>
+                <span className="tc-branch-meta">{b.steps} {t('steps')} · {fmtMs(b.duration_ms)}</span>
                 <span className="tc-branch-id">{b.child_task_id.slice(0, 8)}</span>
               </div>
               {b.result_preview && <div className="tc-branch-preview">{b.result_preview}</div>}
@@ -522,6 +529,7 @@ function AnnotationsPanel({ taskId, annotations, onAdd }: {
   const [text, setText] = useState('');
   const [tag, setTag]   = useState('');
   const [saving, setSaving] = useState(false);
+  const { t } = useLang();
 
   const save = async () => {
     if (!text.trim()) return;
@@ -539,7 +547,7 @@ function AnnotationsPanel({ taskId, annotations, onAdd }: {
   return (
     <div className="tc-section tc-annotations">
       <div className="tc-section-title">
-        Annotations
+        {t('annotations')}
         <span className="tc-ann-count">{annotations.length}</span>
       </div>
 
@@ -547,7 +555,7 @@ function AnnotationsPanel({ taskId, annotations, onAdd }: {
         <input
           className="tc-ann-tag"
           type="text"
-          placeholder="tag (optional)"
+          placeholder={t('tag_optional')}
           value={tag}
           onChange={e => setTag(e.target.value)}
           maxLength={20}
@@ -555,7 +563,7 @@ function AnnotationsPanel({ taskId, annotations, onAdd }: {
         <input
           className="tc-ann-text"
           type="text"
-          placeholder="Add a note…"
+          placeholder={t('add_note')}
           value={text}
           onChange={e => setText(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') save(); }}
@@ -565,7 +573,7 @@ function AnnotationsPanel({ taskId, annotations, onAdd }: {
           onClick={save}
           disabled={saving || !text.trim()}
         >
-          {saving ? '…' : 'save'}
+          {saving ? '…' : t('save')}
         </button>
       </div>
 

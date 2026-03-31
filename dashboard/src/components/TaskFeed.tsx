@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { fetchTasks, fetchAnalysis, type TaskSummary, type TaskAnalysis } from '../api';
 import { Tooltip, HintIcon } from './Tooltip';
+import { useLang } from '../LangContext';
+import type { DictKey } from '../lang';
 import './TaskFeed.css';
 
 function relTime(ts: number | string): string {
@@ -19,12 +21,12 @@ const OUTCOME_COLOR: Record<string, string> = {
   limit:         'var(--yellow)',
 };
 
-const OUTCOME_HINT: Record<string, string> = {
-  success:       'Agent finished and sent a reply.',
-  error:         'Fatal error — LLM API failed after all retries.',
-  limit_reached: 'Hit max steps or time limit before finishing.\nPartial work was done but no final answer was sent.',
-  running:       'Task is currently executing.',
-  unknown:       'Demo or test task (no live execution).',
+const OUTCOME_HINT_KEY: Record<string, DictKey> = {
+  success:       'outcome_success',
+  error:         'outcome_error',
+  limit_reached: 'outcome_limit',
+  running:       'outcome_running',
+  unknown:       'outcome_unknown',
 };
 
 function scoreColor(score: number): string {
@@ -46,6 +48,7 @@ function AnalysisPanel({ taskId }: { taskId: string }) {
   const [data, setData] = useState<TaskAnalysis | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const { t } = useLang();
 
   useEffect(() => {
     setLoading(true);
@@ -56,12 +59,12 @@ function AnalysisPanel({ taskId }: { taskId: string }) {
       .finally(() => setLoading(false));
   }, [taskId]);
 
-  if (loading) return <div className="tf-analysis tf-analysis-loading">Analysing…</div>;
+  if (loading) return <div className="tf-analysis tf-analysis-loading">{t('analysing')}</div>;
   if (error)   return <div className="tf-analysis tf-analysis-error">Error: {error}</div>;
   if (!data)   return null;
 
   if (data.pending) {
-    return <div className="tf-analysis tf-analysis-loading">Analysis pending…</div>;
+    return <div className="tf-analysis tf-analysis-loading">{t('analysis_pending')}</div>;
   }
 
   const RULE_ICON: Record<string, string> = {
@@ -81,17 +84,13 @@ function AnalysisPanel({ taskId }: { taskId: string }) {
         <span className="tf-analysis-score" style={{ color: data.score !== null ? scoreColor(data.score) : 'var(--text-dim)' }}>
           Score {data.score ?? '?'}/10
         </span>
-        {data.flagged && <span className="tf-analysis-flag">⚑ flagged</span>}
+        {data.flagged && <span className="tf-analysis-flag">{t('flagged')}</span>}
       </div>
 
       {data.rules_fired.length > 0 && (
         <div className="tf-analysis-rules">
           {data.rules_fired.map((f, i) => (
-            <div
-              key={i}
-              className={`tf-rule tf-rule-${f.severity}`}
-              title={f.detail}
-            >
+            <div key={i} className={`tf-rule tf-rule-${f.severity}`} title={f.detail}>
               {RULE_ICON[f.rule] ?? '•'} <strong>{f.rule.replace(/_/g, ' ')}</strong>
               <span className="tf-rule-detail"> — {f.detail}</span>
             </div>
@@ -105,7 +104,7 @@ function AnalysisPanel({ taskId }: { taskId: string }) {
 
       {data.recommendations.length > 0 && (
         <div className="tf-analysis-recos">
-          <span className="tf-recos-label">Recommendations:</span>
+          <span className="tf-recos-label">{t('recommendations')}</span>
           <ul>
             {data.recommendations.map((r, i) => <li key={i}>{r}</li>)}
           </ul>
@@ -120,6 +119,7 @@ export default function TaskFeed({ onSelect }: { onSelect?: (id: string) => void
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useState('');
   const [expandedAnalysis, setExpandedAnalysis] = useState<string | null>(null);
+  const { t } = useLang();
 
   const load = (s: string) => {
     fetchTasks({ limit: 50, search: s || undefined }).then(r => {
@@ -130,8 +130,8 @@ export default function TaskFeed({ onSelect }: { onSelect?: (id: string) => void
 
   useEffect(() => {
     load(search);
-    const t = setInterval(() => load(search), 10_000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => load(search), 10_000);
+    return () => clearInterval(timer);
   }, [search]);
 
   const toggleAnalysis = (taskId: string, e: React.MouseEvent) => {
@@ -143,16 +143,13 @@ export default function TaskFeed({ onSelect }: { onSelect?: (id: string) => void
     <div className="task-feed">
       <div className="tf-header">
         <span className="tf-title">
-          Tasks <span className="tf-count">{total}</span>
-          <HintIcon
-            text={"Each row is one agent task (one message → full loop).\nClick any row to inspect.\nClick the score badge to see analysis."}
-            position="bottom"
-          />
+          {t('tasks_header')} <span className="tf-count">{total}</span>
+          <HintIcon text={t('hint_tasks_feed')} position="bottom" />
         </span>
         <input
           className="tf-search"
           type="text"
-          placeholder="search…"
+          placeholder={t('search_placeholder')}
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
@@ -160,46 +157,48 @@ export default function TaskFeed({ onSelect }: { onSelect?: (id: string) => void
 
       <div className="tf-body">
         {tasks.length === 0 && (
-          <div className="tf-empty">No tasks yet</div>
+          <div className="tf-empty">{t('no_tasks')}</div>
         )}
-        {tasks.map(t => (
-          <div key={t.task_id} className="tf-item">
+        {tasks.map(task => (
+          <div key={task.task_id} className="tf-item">
             <div
               className="tf-row"
-              onClick={() => onSelect?.(t.task_id)}
-              title={t.goal ?? t.task_id}
+              onClick={() => onSelect?.(task.task_id)}
+              title={task.goal ?? task.task_id}
             >
               <div className="tf-row-top">
                 <Tooltip
-                  text={OUTCOME_HINT[t.outcome ?? 'running'] ?? (t.outcome ?? 'running')}
+                  text={t(OUTCOME_HINT_KEY[task.outcome ?? 'running'] ?? 'outcome_unknown')}
                   position="right"
                 >
                   <span
                     className="tf-outcome"
-                    style={{ color: OUTCOME_COLOR[t.outcome ?? ''] ?? 'var(--text-dim)' }}
+                    style={{ color: OUTCOME_COLOR[task.outcome ?? ''] ?? 'var(--text-dim)' }}
                   >
-                    {t.outcome ?? 'running'}
+                    {task.outcome ?? 'running'}
                   </span>
                 </Tooltip>
                 <button
                   className="tf-score-btn"
-                  onClick={e => toggleAnalysis(t.task_id, e)}
-                  title={t.analysis_score !== null ? `Score ${t.analysis_score}/10 — click to ${expandedAnalysis === t.task_id ? 'hide' : 'show'} analysis` : 'Analysis pending'}
+                  onClick={e => toggleAnalysis(task.task_id, e)}
+                  title={task.analysis_score !== null
+                    ? `Score ${task.analysis_score}/10 — click to ${expandedAnalysis === task.task_id ? 'hide' : 'show'} analysis`
+                    : 'Analysis pending'}
                 >
-                  <ScoreBadge score={t.analysis_score} />
+                  <ScoreBadge score={task.analysis_score} />
                 </button>
-                <span className="tf-time">{relTime(t.started_at)}</span>
+                <span className="tf-time">{relTime(task.started_at)}</span>
               </div>
-              <div className="tf-trigger">{(t.goal ?? t.task_id).slice(0, 80)}</div>
+              <div className="tf-trigger">{(task.goal ?? task.task_id).slice(0, 80)}</div>
               <div className="tf-meta">
-                <span>{t.steps_count} steps</span>
-                {t.duration_ms != null && <span>{(t.duration_ms / 1000).toFixed(1)}s</span>}
-                {t.parent_task_id && <span className="tf-sub">↳ sub-agent</span>}
-                {t.retries > 0 && <span className="tf-retry">↩ {t.retries}x</span>}
+                <span>{task.steps_count} {t('steps')}</span>
+                {task.duration_ms != null && <span>{(task.duration_ms / 1000).toFixed(1)}s</span>}
+                {task.parent_task_id && <span className="tf-sub">{t('sub_agent')}</span>}
+                {task.retries > 0 && <span className="tf-retry">↩ {task.retries}x</span>}
               </div>
             </div>
-            {expandedAnalysis === t.task_id && (
-              <AnalysisPanel taskId={t.task_id} />
+            {expandedAnalysis === task.task_id && (
+              <AnalysisPanel taskId={task.task_id} />
             )}
           </div>
         ))}

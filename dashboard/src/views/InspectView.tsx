@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { fetchTasks, type TaskSummary } from '../api';
 import TaskCase from '../components/TaskCase';
+import { useLang } from '../LangContext';
 import './InspectView.css';
 
 const OUTCOME_COLOR: Record<string, string> = {
@@ -36,6 +37,7 @@ export default function InspectView() {
   const [search, setSearch] = useState('');
   const [outcomeFilter, setOutcomeFilter] = useState('');
   const [loading, setLoading] = useState(true);
+  const { t } = useLang();
 
   useEffect(() => {
     let alive = true;
@@ -58,7 +60,7 @@ export default function InspectView() {
           <input
             type="text"
             className="iv-search"
-            placeholder="search tasks…"
+            placeholder={t('search_tasks')}
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -78,40 +80,40 @@ export default function InspectView() {
         </div>
 
         <div className="iv-list">
-          {loading && <div className="iv-empty">Loading…</div>}
+          {loading && <div className="iv-empty">{t('loading_tasks')}</div>}
           {!loading && filtered.length === 0 && (
-            <div className="iv-empty">No tasks match</div>
+            <div className="iv-empty">{t('no_tasks_match')}</div>
           )}
-          {filtered.map(t => (
+          {filtered.map(task => (
             <div
-              key={t.task_id}
-              className={`iv-row ${selectedId === t.task_id ? 'selected' : ''}`}
-              onClick={() => setSelectedId(t.task_id)}
+              key={task.task_id}
+              className={`iv-row ${selectedId === task.task_id ? 'selected' : ''}`}
+              onClick={() => setSelectedId(task.task_id)}
             >
               <div className="iv-row-top">
                 <span
                   className="iv-oc"
-                  style={{ color: OUTCOME_COLOR[t.outcome ?? ''] ?? 'var(--text-dim)' }}
+                  style={{ color: OUTCOME_COLOR[task.outcome ?? ''] ?? 'var(--text-dim)' }}
                 >
-                  {OUTCOME_ICON[t.outcome ?? ''] ?? '?'}
+                  {OUTCOME_ICON[task.outcome ?? ''] ?? '?'}
                 </span>
                 <span className="iv-goal">
-                  {(t.goal ?? t.task_id).slice(0, 55)}
+                  {(task.goal ?? task.task_id).slice(0, 55)}
                 </span>
-                {t.analysis_score !== null && (
+                {task.analysis_score !== null && (
                   <span
                     className="iv-score"
-                    style={{ color: scoreColor(t.analysis_score) }}
+                    style={{ color: scoreColor(task.analysis_score) }}
                   >
-                    {t.analysis_score}
+                    {task.analysis_score}
                   </span>
                 )}
               </div>
               <div className="iv-row-meta">
-                <span>{relTime(t.started_at)}</span>
-                <span>{t.steps_count} steps</span>
-                {t.duration_ms != null && (
-                  <span>{(t.duration_ms / 1000).toFixed(1)}s</span>
+                <span>{relTime(task.started_at)}</span>
+                <span>{task.steps_count} {t('steps')}</span>
+                {task.duration_ms != null && (
+                  <span>{(task.duration_ms / 1000).toFixed(1)}s</span>
                 )}
               </div>
             </div>
@@ -125,11 +127,11 @@ export default function InspectView() {
           : (
             <div className="iv-placeholder">
               <div className="iv-ph-icon">↖</div>
-              <div className="iv-ph-text">Select a task to inspect</div>
+              <div className="iv-ph-text">{t('select_task')}</div>
               <div className="iv-ph-sub">
                 {tasks.length > 0
-                  ? `${tasks.length} tasks available`
-                  : loading ? 'Loading…' : 'No tasks yet'}
+                  ? `${tasks.length} ${t('tasks_available')}`
+                  : loading ? t('loading_tasks') : t('no_tasks_yet')}
               </div>
             </div>
           )
