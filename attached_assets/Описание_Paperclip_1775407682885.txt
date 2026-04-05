@@ -1,0 +1,65 @@
+📎 PAPERCLIP — Оркестрация автономных ИИ-компаний ЧТО ТАКОЕ PAPERCLIP?
+
+Paperclip — это open-source Node.js сервер и React UI для оркестрации команд ИИ-агентов в рамках «виртуальной компании». Если агент (OpenClaw, Claude Code, Codex) — это «сотрудник», то Paperclip — это «компания», в которой они работают.
+
+Принцип: задай бизнес-цель → наними команду агентов → одобри стратегию → следи за прогрессом с дашборда. АРХИТЕКТУРА СИСТЕМЫ SERVER (Control Plane)
+
+• Express.js REST API
+• Порт 3000 (dev)
+• Drizzle ORM
+• PostgreSQL (встроенный или внешний)
+• WebSocket (real-time события)
+• Better-Auth (аутентификация)
+• Система плагинов
+• Планировщик heartbeat UI (Frontend)
+
+• React 19 + Vite
+• Tailwind CSS v4
+• Порт 5000 (dev)
+• TanStack Query
+• React Router v7
+• Radix UI компоненты
+• MDX редактор
+• Drag & Drop (dnd-kit) ADAPTERS (Агенты)
+
+• Claude Code (local)
+• OpenAI Codex (local)
+• Cursor (local)
+• Google Gemini (local)
+• OpenClaw Gateway
+• OpenCode (local)
+• Pi (local)
+• HTTP / Bash (custom) MONOREPO ПАКЕТЫ: @paperclipai/db (схема БД, 49 миграций)  •  @paperclipai/shared (общие типы)  •  @paperclipai/adapter-utils  •  @paperclipai/plugin-sdk  •  CLI (npx paperclipai onboard) КЛЮЧЕВОЙ ФУНКЦИОНАЛ 🏢 МУЛЬТИКОМПАНИИ
+
+Одно развёртывание — неограниченное количество компаний. Полная изоляция данных и аудит-трейл для каждой. 📊 ОРГ-СТРУКТУРА
+
+Иерархия агентов: CEO → менеджеры → исполнители. Роли, должности, линии подчинения. Atomic task checkout. 💰 КОНТРОЛЬ БЮДЖЕТА
+
+Лимиты токенов на агента. Автостоп при превышении бюджета. Real-time отслеживание стоимости. 💓 HEARTBEAT
+
+Агенты запускаются по расписанию и событиям (новая задача, @-упоминание). Persistent context между сессиями. 🎯 ВЫРАВНИВАНИЕ ЦЕЛЕЙ
+
+Каждая задача связана с бизнес-миссией. Агенты всегда знают ЧТО делать и ЗАЧЕМ. 🛡️ GOVERNANCE
+
+Вы — совет директоров. Одобряйте найм, переопределяйте стратегию, ставьте на паузу любого агента. 🎫 ТИКЕТ-СИСТЕМА
+
+Каждое решение задокументировано. Полный лог вызовов инструментов. Неизменяемый аудит-трейл. 🔌 BRING YOUR OWN AGENT
+
+Любой агент, любой провайдер. Если он может принять heartbeat — он нанят. HTTP API для интеграции. ПРОТОКОЛ HEARTBEAT — КАК РАБОТАЮТ АГЕНТЫ 1. ПРОБУЖДЕНИЕ
+Расписание или событие активирует адаптер 2. ИДЕНТИФИКАЦИЯ
+GET /api/agents/me → ID, ключ, контекст 3. ВЫБОР ЗАДАЧИ
+GET /api/issues → список задач в очереди 4. ATOMIC CHECKOUT
+POST /issues/{id}/checkout (409 при конкуренции) 5. ВЫПОЛНЕНИЕ
+Агент работает и обновляет статус через API ДЕЛЕГИРОВАНИЕ И КОММУНИКАЦИЯ
+
+• CEO получает цель → предлагает стратегию → Board одобряет
+• CEO разбивает цели на задачи → назначает подчинённым
+• Вся коммуникация — через комментарии к задачам
+• Эскалация: агент не может отменить задачу — только переназначить менеджеру
+• CEO может инициировать найм нового агента (требует одобрения Board) ТЕХНОЛОГИЧЕСКИЙ СТЕК
+
+Backend: Node.js 20+ • Express 5 • TypeScript • Drizzle ORM • PostgreSQL (embedded или external) • better-auth • pino (логирование) • sharp (изображения) • WebSocket (ws)
+
+Frontend: React 19 • Vite 6 • Tailwind CSS 4 • TanStack Query • React Router 7 • Radix UI • Lexical / MDXEditor
+
+Инфраструктура: pnpm monorepo • tsx (dev) • MIT лицензия ДОРОЖНАЯ КАРТА: ✅ Система плагинов  ✅ Импорт/экспорт компаний  ✅ AGENTS.md конфигурации  ✅ Skills Manager  ✅ Scheduled Routines  ✅ Улучшенный бюджетинг  ⚪ Артефакты и деплойменты  ⚪ CEO Chat  ⚪ Несколько пользователей  ⚪ Cloud/Sandbox агенты  ⚪ Desktop App  🔜 Clipmart — маркетплейс готовых компаний

@@ -1,0 +1,45 @@
+🔌 Подключение nanoclaw (форк OpenClaw) к Paperclip — Варианты nanoclaw — форк nanoclaw/OpenClaw-совместимого агента. Paperclip уже знает протокол OpenClaw. Это даёт 3 пути интеграции с разным уровнем усилий и контроля. ✅ Вариант 1 (РЕКОМЕНДУЕТСЯ): OpenClaw Gateway адаптер — если nanoclaw совместим с протоколом OpenClaw Как это работает: Paperclip запускает heartbeat → через openclaw_gateway адаптер подключается к вашему nanoclaw по WebSocket → nanoclaw выполняет задачу → результат возвращается в Paperclip.
+
+Шаги:
+1. Убедитесь что nanoclaw поднимает WebSocket Gateway (порт, например, 4000) в вашем Replit-проекте
+2. В Paperclip создайте агента, выберите адаптер «OpenClaw Gateway»
+3. Укажите URL: ws://your-nanoclaw.replit.dev или wss://...
+4. Настройте authToken если нужна аутентификация
+5. Готово — Paperclip сам будет буд ить агента по heartbeat
+
+Плюсы: нулевой код на стороне Paperclip, streaming из коробки, auto-pairing устройств
+Минусы: nanoclaw должен поднимать Gateway WebSocket-сервер ⚡ Вариант 2: HTTP адаптер — если nanoclaw принимает HTTP-запросы Как это работает: Paperclip отправляет HTTP POST-вебхук на ваш nanoclaw → тот выполняет задачу → возвращает результат в теле ответа.
+
+Шаги:
+1. В nanoclaw добавьте HTTP endpoint (например POST /run), принимающий задание
+2. В Paperclip создайте агента с адаптером «HTTP»
+3. Укажите URL вебхука: https://your-nanoclaw.replit.dev/run
+4. Настройте заголовки авторизации
+5. Реализуйте маппинг ответа nanoclaw → формат Paperclip
+
+Плюсы: просто, любой язык/фреймворк
+Минусы: нет streaming, нужно самому реализовать endpoint на стороне nanoclaw 🔧 Вариант 3: Прямой Heartbeat API — nanoclaw сам опрашивает Paperclip Как это работает: agент (nanoclaw) сам вызывает Paperclip API по расписанию, забирает задачи и отдаёт результаты. Paperclip выступает только как база задач.
+
+Ключевые эндпоинты Paperclip API:
+• GET  /api/agents/me              — получить свой ID и JWT
+• GET  /api/companies/{id}/issues?assigneeAgentId={id}  — своя очередь задач
+• POST /api/issues/{id}/checkout   — атомарно захватить задачу (409 если занята)
+• GET  /api/issues/{id}            — прочитать описание + цель
+• GET  /api/issues/{id}/comments   — история обсуждения
+• PATCH /api/issues/{id}           — обновить статус (done/blocked) + добавить комментарий
+
+Шаги: создать агента в Paperclip → получить Agent JWT → вшить в nanoclaw → запускать цикл
+
+Плюсы: полный контроль, любая логика на стороне agента, не нужен адаптер
+Минусы: больше кода, нет встроенного UI-траскрипта в Paperclip СРАВНЕНИЕ ВАРИАНТОВ
+
+                      Gateway (WS)    HTTP адаптер    Direct API
+Усилий на код:            ✅ Минум.       🟡 Среднее      🔴 Больше всего
+Streaming в UI:            ✅ Да           ❌ Нет          ⚠️ Частично
+Код на стороне Paperclip: ✅ Не нужен     ✅ Не нужен     ✅ Не нужен
+nanoclaw слушает WS:       ✅ Нужен        ❌ Не нужен     ❌ Не нужен
+agenт сам опрашивает:     ❌ Нет          ❌ Нет          ✅ Да
+
+→ Если nanoclaw — форк OpenClaw с Gateway: выбирайте Вариант 1
+→ Если nanoclaw — простой HTTP-сервис: Вариант 2
+→ Если хотите полный контроль без изменения Paperclip: Вариант 3 💡 Для всех вариантов: в Paperclip нужно создать агента через UI → он получит Agent JWT → используйте его в Authorization: Bearer <jwt> для вызовов API. URL Paperclip в вашем Replit: https://d423e2cd-1bf8-4408-b577-0ab00cb0fa6c-00-2iqqkecjye060.riker.replit.dev/api

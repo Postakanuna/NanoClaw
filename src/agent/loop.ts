@@ -79,6 +79,26 @@ function makeEmitter(task_id: string, group_id: string) {
 }
 
 // ============================================================================
+// Goal preview extractor (Bug 2 fix)
+// ============================================================================
+
+/**
+ * Extract a human-readable query preview from the user message.
+ * For Telegram messages the full XML context is passed as userMessage:
+ *   <context timezone="..."/><messages><message sender="Name">actual text</message></messages>
+ * This helper pulls the text of the last <message> element, falling back to plain text.
+ */
+function extractGoalPreview(raw: string): string {
+  const allTags = raw.match(/<message\b[^>]*>([\s\S]*?)<\/message>/g);
+  if (allTags && allTags.length > 0) {
+    const last = allTags[allTags.length - 1];
+    const inner = last.match(/<message\b[^>]*>([\s\S]*?)<\/message>/);
+    if (inner?.[1]) return inner[1].trim().slice(0, 200);
+  }
+  return raw.slice(0, 200);
+}
+
+// ============================================================================
 // System prompt builder
 // ============================================================================
 
@@ -177,14 +197,17 @@ export async function runAgentLoop(
   };
 
   // ── task:start ─────────────────────────────────────────────────────────────
+  const goalPreview = extractGoalPreview(userMessage);
   emit('task:start', 'notable', {
-    query_preview: userMessage.slice(0, 300),
+    query_preview: goalPreview,
     group_id,
     model: provider.model,
     max_steps: maxSteps,
     depth,
     parent_task_id: config.parentTaskId ?? null,
     config_snapshot: configSnapshot,
+    // OTA
+    observation: goalPreview,
   });
 
   taskStarted();
@@ -212,13 +235,18 @@ export async function runAgentLoop(
   ]);
 
   // ── memory:recall event ────────────────────────────────────────────────────
+  // Format from recallMemories(): each fact starts with ★ ◈ or · (U+2605, U+25C8, U+00B7)
   const injectedCount = memoryContext
-    ? (memoryContext.match(/\n•/g) ?? []).length
+    ? (memoryContext.match(/\n[★◈·]/g) ?? []).length
     : 0;
-  emit('memory:recall', injectedCount > 0 ? 'normal' : 'normal', {
+  emit('memory:recall', 'normal', {
     injected_count: injectedCount,
     has_context: memoryContext !== null,
     preview: memoryContext?.slice(0, 200) ?? null,
+    // OTA
+    observation: injectedCount > 0
+      ? `${injectedCount} memories recalled: ${memoryContext?.slice(0, 150) ?? ''}`
+      : 'no relevant memories',
   });
 
   // ── skill:inject event ─────────────────────────────────────────────────────
@@ -226,16 +254,22 @@ export async function runAgentLoop(
     emit('skill:inject', 'normal', {
       has_content: true,
       preview: skillsContext.slice(0, 150),
+      // OTA
+      observation: `skill injected: ${skillsContext.slice(0, 150)}`,
     });
   }
 
   // ── decision: model selection ──────────────────────────────────────────────
+  const decisionReason = depth > 0 ? 'sub_agent_inherits_parent' : 'configured_by_router';
   emit('decision', 'notable', {
     decision_type: 'model_selection',
     chosen: provider.model,
     provider_name: provider.name,
     depth,
-    reason: depth > 0 ? 'sub_agent_inherits_parent' : 'configured_by_router',
+    reason: decisionReason,
+    // OTA
+    thought: `model selection: ${decisionReason}`,
+    action: `use ${provider.model}`,
   });
 
   // ── System prompt ──────────────────────────────────────────────────────────
@@ -259,6 +293,8 @@ export async function runAgentLoop(
   );
 
   let lastAssistantText: string | null = null;
+  // OTA: tracks the LLM's last reasoning text to attach as `thought` on subsequent events
+  let lastThought: string | null = null;
 
   // ── Main loop ──────────────────────────────────────────────────────────────
   while (true) {
@@ -279,11 +315,18 @@ export async function runAgentLoop(
       model: provider.model,
       step: loopGuard.steps + 1,
       prompt_tokens: promptTokensEst,
+      // OTA
+      action: `llm_call step=${loopGuard.steps + 1} model=${provider.model.split('/').pop()}`,
     });
 
     // Call LLM
     const raw = await provider.complete(messages, provider.supportsToolCalls ? toolDefs : []);
     const response = guardResponse(raw);
+
+    // Capture intermediate reasoning as `thought` for next OTA events
+    if (response.content) {
+      lastThought = response.content.slice(0, 400);
+    }
 
     logger.debug(
       {
@@ -302,6 +345,8 @@ export async function runAgentLoop(
         error_type: 'llm_error',
         message: 'LLM API error',
         step: loopGuard.steps + 1,
+        // OTA
+        observation: 'LLM API returned an error response',
       });
 
       if (shouldRetry(retryState)) {
@@ -316,7 +361,16 @@ export async function runAgentLoop(
         steps: loopGuard.steps,
         duration_ms: elapsed(),
         error: 'LLM API error after retries',
+        // OTA
+        observation: 'LLM failed after all retries',
+        action: 'task_aborted',
       });
+
+      // Still capture any partial context — even a failed task may contain useful facts
+      if (lastAssistantText) {
+        captureMemoriesAsync(chatJid, userMessage, lastAssistantText, task_id);
+      }
+
       taskFinished();
       return {
         status: 'error',
@@ -353,6 +407,9 @@ export async function runAgentLoop(
             message: validation.error ?? 'invalid tool call',
             tool: toolName,
             step: loopGuard.steps + 1,
+            // OTA
+            observation: `tool call validation failed: ${validation.error ?? 'unknown'}`,
+            thought: lastThought,
           });
 
           toolResultMessages.push({
@@ -374,6 +431,9 @@ export async function runAgentLoop(
           args_preview: argsPreview,
           step: loopGuard.steps + 1,
           group_seq: `step_${loopGuard.steps + 1}`,
+          // OTA
+          thought: lastThought,
+          action: `${validation.toolName}(${argsPreview.slice(0, 100)})`,
         }, true);
 
         logger.info(
@@ -386,13 +446,18 @@ export async function runAgentLoop(
         const toolDuration = Date.now() - toolStart;
 
         const ok = !result.startsWith('Error:');
+        const resultPreview = result.slice(0, 300);
 
         // ── tool:result event ────────────────────────────────────────────
         emit('tool:result', ok ? 'normal' : 'error', {
           tool: validation.toolName,
-          result_preview: result.slice(0, 300),
+          result_preview: resultPreview,
           duration_ms: toolDuration,
           ok,
+          // OTA
+          observation: ok
+            ? `${validation.toolName} → ${resultPreview}`
+            : `${validation.toolName} failed: ${resultPreview}`,
         });
 
         if (!ok) {
@@ -401,8 +466,13 @@ export async function runAgentLoop(
             message: result.slice(0, 200),
             tool: validation.toolName,
             step: loopGuard.steps + 1,
+            // OTA
+            observation: `${validation.toolName} returned error: ${result.slice(0, 150)}`,
           });
         }
+
+        // Reset lastThought after it's been attached to the tool:call event
+        lastThought = null;
 
         nextStep();
 
@@ -427,12 +497,14 @@ export async function runAgentLoop(
       const stopReason = checkLoopGuard(loopGuard, JSON.stringify(response.tool_calls));
       if (stopReason) {
         const isTimeout = stopReason === 'timeout';
-        const isLoop = stopReason === 'repeat';
+        const isLoop = stopReason === 'repeated_pattern';
 
         emit('error', 'critical', {
           error_type: isTimeout ? 'timeout' : isLoop ? 'reasoning_loop' : 'reasoning_loop',
           message: `loop guard: ${stopReason}`,
           step: loopGuard.steps,
+          // OTA
+          observation: `loop guard triggered: ${stopReason}`,
         });
 
         const limitMsg =
@@ -446,7 +518,15 @@ export async function runAgentLoop(
           status: 'limit_reached',
           steps: loopGuard.steps,
           duration_ms: elapsed(),
+          // OTA
+          observation: `stopped by ${stopReason} after ${loopGuard.steps} steps`,
+          action: 'task_limit_reached',
         });
+
+        // Capture whatever we learned during the task — don't waste the conversation
+        // Use lastAssistantText if the agent managed to produce any text, empty otherwise
+        captureMemoriesAsync(chatJid, userMessage, lastAssistantText ?? '', task_id);
+
         taskFinished();
         return { status: 'limit_reached', reply: limitMsg, steps: loopGuard.steps, task_id, duration_ms: elapsed() };
       }
@@ -461,13 +541,16 @@ export async function runAgentLoop(
     const assistantMsg: Message = { role: 'assistant', content: finalText };
     session.append(assistantMsg);
 
-    captureMemoriesAsync(chatJid, userMessage, finalText);
+    captureMemoriesAsync(chatJid, userMessage, finalText, task_id);
 
     emit('task:finish', 'notable', {
       status: 'success',
       steps: loopGuard.steps + 1,
       duration_ms: elapsed(),
       reply_length: finalText.length,
+      // OTA
+      thought: finalText.slice(0, 300),
+      action: 'sent_reply',
     });
 
     taskFinished();

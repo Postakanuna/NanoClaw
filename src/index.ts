@@ -65,6 +65,7 @@ import { logger } from './logger.js';
 import { logManifest, writeManifest } from './agent-manifest.js';
 import { startHealthServer } from './health-server.js';
 import { initEventSink } from './agent/event-sink.js';
+import { startDashboardServer } from './dashboard/server.js';
 
 // Re-export for backwards compatibility during refactor
 export { escapeXml, formatMessages } from './router.js';
@@ -482,6 +483,7 @@ async function main(): Promise<void> {
   ensureContainerSystemRunning();
   initDatabase();
   initEventSink();
+  startDashboardServer();
   logger.info('Database initialized');
   loadState();
   restoreRemoteControl();
@@ -491,16 +493,21 @@ async function main(): Promise<void> {
   logManifest();
   startHealthServer();
 
-  // Start credential proxy (containers route API calls through this)
-  const proxyServer = await startCredentialProxy(
-    CREDENTIAL_PROXY_PORT,
-    PROXY_BIND_HOST,
-  );
+  // Start credential proxy only when containers are in use (not in DEV_MODE)
+  // In DEV_MODE agents run in-process — no containers, no proxy needed,
+  // and port 3001 stays free for the dashboard deployment listener.
+  let proxyServer: import('http').Server | null = null;
+  if (!isDevMode()) {
+    proxyServer = await startCredentialProxy(
+      CREDENTIAL_PROXY_PORT,
+      PROXY_BIND_HOST,
+    );
+  }
 
   // Graceful shutdown handlers
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutdown signal received');
-    proxyServer.close();
+    proxyServer?.close();
     await queue.shutdown(10000);
     for (const ch of channels) await ch.disconnect();
     process.exit(0);

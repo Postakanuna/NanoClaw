@@ -217,9 +217,12 @@ oldest and newest memories. Use when the user asks "what do you know about me",
     // Tier breakdown
     const tiers: Record<string, number> = { core: 0, working: 0, peripheral: 0 };
     const catMap: Record<string, number> = {};
+    let goalCount = 0; let milestoneCount = 0;
     for (const m of memories) {
       tiers[m.tier] = (tiers[m.tier] ?? 0) + 1;
       catMap[m.category] = (catMap[m.category] ?? 0) + 1;
+      if (m.memory_type === 'goal') goalCount++;
+      else if (m.memory_type === 'milestone') milestoneCount++;
     }
 
     // Top categories
@@ -250,6 +253,9 @@ oldest and newest memories. Use when the user asks "what do you know about me",
       `  ${TIER_ICON.core} Core:       ${tiers.core}`,
       `  ${TIER_ICON.working} Working:    ${tiers.working}`,
       `  ${TIER_ICON.peripheral} Peripheral: ${tiers.peripheral}`,
+      ...(goalCount + milestoneCount > 0
+        ? [`  🎯 Goals: ${goalCount}  🏁 Milestones: ${milestoneCount}`]
+        : []),
       `  Categories: ${topCats || '—'}`,
       `  Date range: ${oldest} – ${newest}`,
     ];

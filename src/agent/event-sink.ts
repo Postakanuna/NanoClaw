@@ -8,6 +8,7 @@
  */
 
 import {
+  appendBranchResult,
   insertAnnotation,
   insertTaskEvent,
   insertTaskSummaryStart,
@@ -15,6 +16,7 @@ import {
 } from '../db.js';
 import { logger } from '../logger.js';
 import { AgentEvent, agentBus } from './events.js';
+import { runTaskAnalysis } from './analyzer.js';
 
 // ============================================================================
 // Per-task accumulator (lives in memory during the task, written on finish)
@@ -158,6 +160,26 @@ function handleEvent(event: AgentEvent): void {
       break;
     }
 
+    // GCC-3: when a sub-agent finishes, record its branch result in the parent's summary
+    case 'agent:result': {
+      const parentTaskId = task_id; // agent:result is emitted on the parent task_id
+      const role = (payload.role as string) ?? 'unknown';
+      const childTaskId = (payload.child_task_id as string) ?? '';
+      const status = (payload.status as 'success' | 'error' | 'timeout') ?? 'error';
+      const steps = (payload.steps as number) ?? 0;
+      const duration_ms = (payload.duration_ms as number) ?? 0;
+      const result_preview = ((payload.result_preview as string) ?? '').slice(0, 300);
+
+      if (childTaskId) {
+        try {
+          appendBranchResult(parentTaskId, { child_task_id: childTaskId, role, status, steps, duration_ms, result_preview });
+        } catch (err) {
+          logger.warn({ err, parentTaskId, childTaskId }, '[sink] appendBranchResult failed');
+        }
+      }
+      break;
+    }
+
     case 'task:finish': {
       const acc = accumulators.get(task_id);
       if (!acc) break;
@@ -182,6 +204,14 @@ function handleEvent(event: AgentEvent): void {
       );
 
       accumulators.delete(task_id);
+
+      // Kick off post-task analysis asynchronously (non-blocking)
+      setImmediate(() => {
+        runTaskAnalysis(task_id).catch(err => {
+          logger.warn({ err, task_id }, '[sink] post-task analysis failed');
+        });
+      });
+
       break;
     }
   }

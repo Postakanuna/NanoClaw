@@ -1,0 +1,132 @@
+/* ── Tooltip wrapper ────────────────────────────────────────────────────────── */
+
+.tt-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ── Tooltip box ────────────────────────────────────────────────────────────── */
+
+.tt-box {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+
+  position: absolute;
+  z-index: 9999;
+
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: pre-line;
+  word-break: break-word;
+
+  padding: 6px 10px;
+  border-radius: 5px;
+  width: max-content;
+  max-width: 240px;
+
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  transition: opacity 0.12s ease, visibility 0.12s ease;
+}
+
+.tt-wrap:hover .tt-box,
+.tt-wrap:focus-within .tt-box {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* ── Positions ──────────────────────────────────────────────────────────────── */
+
+.tt-top .tt-box {
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.tt-bottom .tt-box {
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.tt-left .tt-box {
+  right: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.tt-right .tt-box {
+  left: calc(100% + 6px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* ── Arrow ──────────────────────────────────────────────────────────────────── */
+
+.tt-box::after {
+  content: '';
+  position: absolute;
+  border: 4px solid transparent;
+}
+
+.tt-top .tt-box::after {
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border-top-color: var(--border);
+}
+
+.tt-bottom .tt-box::after {
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border-bottom-color: var(--border);
+}
+
+.tt-left .tt-box::after {
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  border-left-color: var(--border);
+}
+
+.tt-right .tt-box::after {
+  right: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  border-right-color: var(--border);
+}
+
+/* ── Hint icon (?) ──────────────────────────────────────────────────────────── */
+
+.hint-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+
+  font-size: 8px;
+  font-weight: 700;
+  font-family: var(--font);
+  line-height: 1;
+
+  color: var(--text-dim);
+  border: 1px solid var(--text-dim);
+  cursor: default;
+
+  flex-shrink: 0;
+  transition: color 0.12s, border-color 0.12s;
+}
+
+.tt-wrap:hover .hint-icon {
+  color: var(--accent);
+  border-color: var(--accent);
+}

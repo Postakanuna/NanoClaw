@@ -14,6 +14,7 @@ export interface ExtractedFact {
   category: string;
   importance: number;
   fact_key?: string;
+  memory_type?: 'fact' | 'goal' | 'milestone';
 }
 
 interface GlmMessage {
@@ -69,17 +70,21 @@ async function callLlm(messages: GlmMessage[]): Promise<string | null> {
   });
 }
 
-const SYSTEM_PROMPT = `You are a memory extraction assistant. Extract durable facts from a conversation that would be useful days or weeks later.
+const SYSTEM_PROMPT = `You are a memory extraction assistant. Extract durable facts, goals, and milestones from a conversation that would be useful days or weeks later.
 
 Rules:
-- Only extract facts that persist across sessions (not one-time commands)
-- Write in 3rd person: "User prefers...", "User is...", "User works on..."
+- Only extract items that persist across sessions (not one-time commands)
+- Write in 3rd person: "User prefers...", "User is...", "User wants to...", "User aims to..."
 - Include date context when relevant: "As of [date], ..."
-- Return a JSON array with objects: {"content":"...","category":"...","importance":0.5,"fact_key":"..."}
+- Return a JSON array with objects: {"content":"...","category":"...","importance":0.5,"fact_key":"...","memory_type":"fact"}
 - category: identity | preferences | goals | technical | relationships | decisions | work | other
-- importance: 0.0–1.0 (0.9 for identity/goals, 0.5 for general, 0.2 for minor)
-- fact_key: short snake_case key for facts that update (e.g. "job_title", "current_project") — omit for one-off facts
-- Max 8 facts per conversation
+- memory_type:
+    "fact"      — durable biographical or preference fact (default)
+    "goal"      — open-ended intention the user wants to pursue ("User wants to learn X", "User aims to build Y")
+    "milestone" — discrete checkpoint the user is working towards ("User's milestone: publish project by Q2")
+- importance: 0.0–1.0 (0.95 for explicit goals/milestones, 0.9 for identity, 0.5 for general, 0.2 for minor)
+- fact_key: short snake_case key for facts that update (e.g. "job_title", "current_project", "main_goal") — omit for one-off facts
+- Max 8 items per conversation
 - Skip trivial acknowledgments, greetings, single commands
 - Preserve the original language
 - NEVER store passwords, API keys, or sensitive credentials

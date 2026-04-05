@@ -233,6 +233,28 @@ function createSchema(database: Database.Database): void {
   // Этап 7 migrations: add provenance to memories, error_type to task_run_logs
   try { database.exec(`ALTER TABLE agent_memories ADD COLUMN source_task_id TEXT`); } catch { /* exists */ }
   try { database.exec(`ALTER TABLE task_run_logs ADD COLUMN error_type TEXT`); } catch { /* exists */ }
+
+  // GCC-3: Branch-merge for spawn_agent
+  try { database.exec(`ALTER TABLE task_summaries ADD COLUMN branches TEXT DEFAULT '[]'`); } catch { /* exists */ }
+
+  // GCC-2: Goal/milestone store
+  try { database.exec(`ALTER TABLE agent_memories ADD COLUMN memory_type TEXT DEFAULT 'fact'`); } catch { /* exists */ }
+  try { database.exec(`ALTER TABLE agent_memories ADD COLUMN goal_status TEXT`); } catch { /* exists */ }
+  try { database.exec(`CREATE INDEX IF NOT EXISTS idx_memories_goals ON agent_memories(user_id, memory_type, goal_status)`); } catch { /* exists */ }
+
+  // Stage 9.5: Post-task Analyzer — analysis results table
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS task_analyses (
+      task_id         TEXT PRIMARY KEY,
+      analyzed_at     INTEGER NOT NULL,
+      rules_fired     TEXT DEFAULT '[]',
+      score           INTEGER,
+      report          TEXT,
+      recommendations TEXT DEFAULT '[]',
+      flagged         INTEGER DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_analyses_flagged ON task_analyses(flagged);
+  `);
 }
 
 export function initDatabase(): void {
@@ -806,6 +828,9 @@ export interface AgentMemory {
   embedding: string | null;
   tier: 'peripheral' | 'working' | 'core';
   fact_key: string | null;
+  source_task_id: string | null;
+  memory_type: 'fact' | 'goal' | 'milestone';
+  goal_status: 'active' | 'completed' | 'abandoned' | null;
 }
 
 export function storeMemory(
@@ -814,23 +839,36 @@ export function storeMemory(
   content: string,
   category: string = 'general',
   importance: number = 0.5,
-  opts: { embedding?: number[]; tier?: string; factKey?: string } = {},
+  opts: {
+    embedding?: number[];
+    tier?: string;
+    factKey?: string;
+    sourceTaskId?: string;
+    memoryType?: 'fact' | 'goal' | 'milestone';
+    goalStatus?: 'active' | 'completed' | 'abandoned';
+  } = {},
 ): void {
   const now = new Date().toISOString();
   const embeddingJson = opts.embedding ? JSON.stringify(opts.embedding) : null;
   const tier = opts.tier ?? 'peripheral';
   const factKey = opts.factKey ?? null;
+  const sourceTaskId = opts.sourceTaskId ?? null;
+  const memoryType = opts.memoryType ?? 'fact';
+  const goalStatus = opts.goalStatus ?? null;
   db.prepare(`
-    INSERT INTO agent_memories (id, user_id, content, category, importance, created_at, embedding, tier, fact_key)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO agent_memories (id, user_id, content, category, importance, created_at, embedding, tier, fact_key, source_task_id, memory_type, goal_status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       content = excluded.content,
       category = excluded.category,
       importance = excluded.importance,
       embedding = COALESCE(excluded.embedding, agent_memories.embedding),
       tier = COALESCE(excluded.tier, agent_memories.tier),
-      fact_key = COALESCE(excluded.fact_key, agent_memories.fact_key)
-  `).run(id, userId, content, category, importance, now, embeddingJson, tier, factKey);
+      fact_key = COALESCE(excluded.fact_key, agent_memories.fact_key),
+      source_task_id = COALESCE(excluded.source_task_id, agent_memories.source_task_id),
+      memory_type = excluded.memory_type,
+      goal_status = excluded.goal_status
+  `).run(id, userId, content, category, importance, now, embeddingJson, tier, factKey, sourceTaskId, memoryType, goalStatus);
 }
 
 export function updateMemoryEmbedding(id: string, embedding: number[]): void {
@@ -862,6 +900,45 @@ export function touchMemory(id: string): void {
 
 export function deleteMemory(id: string): void {
   db.prepare(`DELETE FROM agent_memories WHERE id = ?`).run(id);
+}
+
+export function getAllMemories(limit = 500): AgentMemory[] {
+  return db.prepare(`
+    SELECT * FROM agent_memories
+    ORDER BY importance DESC, access_count DESC, created_at DESC
+    LIMIT ?
+  `).all(limit) as AgentMemory[];
+}
+
+export function getMemoriesBySourceTask(source_task_id: string): AgentMemory[] {
+  return db.prepare(`
+    SELECT * FROM agent_memories
+    WHERE source_task_id = ?
+    ORDER BY created_at ASC
+  `).all(source_task_id) as AgentMemory[];
+}
+
+export function getActiveGoals(userId: string): AgentMemory[] {
+  return db.prepare(`
+    SELECT * FROM agent_memories
+    WHERE user_id = ? AND memory_type IN ('goal', 'milestone') AND goal_status = 'active'
+    ORDER BY importance DESC, created_at ASC
+  `).all(userId) as AgentMemory[];
+}
+
+export function updateGoalStatus(
+  id: string,
+  status: 'active' | 'completed' | 'abandoned',
+): void {
+  db.prepare(`UPDATE agent_memories SET goal_status = ? WHERE id = ?`).run(status, id);
+}
+
+export function getGoalsByUser(userId: string): AgentMemory[] {
+  return db.prepare(`
+    SELECT * FROM agent_memories
+    WHERE user_id = ? AND memory_type IN ('goal', 'milestone')
+    ORDER BY goal_status ASC, importance DESC, created_at ASC
+  `).all(userId) as AgentMemory[];
 }
 
 export function countMemoriesByUser(userId: string): number {
@@ -1006,6 +1083,16 @@ export function getRecentTaskEvents(group_id: string, limit = 100): TaskEventRow
 // Task Summaries — Этап 7
 // ============================================================================
 
+// GCC-3: structured branch result stored in parent task_summaries.branches
+export interface BranchResult {
+  child_task_id: string;
+  role: string;
+  status: 'success' | 'error' | 'timeout';
+  steps: number;
+  duration_ms: number;
+  result_preview: string;
+}
+
 export interface TaskSummaryRow {
   task_id: string;
   parent_task_id: string | null;
@@ -1025,6 +1112,7 @@ export interface TaskSummaryRow {
   model_powerful: number;
   memory_used: number;
   config_snapshot: string;
+  branches: string;
 }
 
 export function insertTaskSummaryStart(
@@ -1097,6 +1185,22 @@ export function getTaskSummary(task_id: string): TaskSummaryRow | undefined {
     .get(task_id) as TaskSummaryRow | undefined;
 }
 
+export function getChildTaskSummaries(parent_task_id: string): TaskSummaryRow[] {
+  return db.prepare(`
+    SELECT * FROM task_summaries
+    WHERE parent_task_id = ?
+    ORDER BY started_at ASC
+  `).all(parent_task_id) as TaskSummaryRow[];
+}
+
+export function appendBranchResult(parent_task_id: string, branch: BranchResult): void {
+  db.prepare(`
+    UPDATE task_summaries
+    SET branches = json_insert(COALESCE(branches, '[]'), '$[#]', json(?))
+    WHERE task_id = ?
+  `).run(JSON.stringify(branch), parent_task_id);
+}
+
 export function getAllTaskSummaries(limit = 100, offset = 0): TaskSummaryRow[] {
   return db.prepare(`
     SELECT * FROM task_summaries ORDER BY started_at DESC LIMIT ? OFFSET ?
@@ -1131,4 +1235,60 @@ export function insertAnnotation(
 export function getAnnotations(task_id: string): AnnotationRow[] {
   return db.prepare(`SELECT * FROM annotations WHERE task_id = ? ORDER BY created_at ASC`)
     .all(task_id) as AnnotationRow[];
+}
+
+// ============================================================================
+// Task Analyses — Stage 9.5
+// ============================================================================
+
+export interface TaskAnalysisRow {
+  task_id: string;
+  analyzed_at: number;
+  rules_fired: string;
+  score: number | null;
+  report: string | null;
+  recommendations: string;
+  flagged: number;
+}
+
+export interface TaskAnalysisInput {
+  task_id: string;
+  analyzed_at: number;
+  rules_fired: Array<{ rule: string; severity: string; detail: string }>;
+  score: number;
+  report: string;
+  recommendations: string[];
+  flagged: boolean;
+}
+
+export function insertTaskAnalysis(input: TaskAnalysisInput): void {
+  db.prepare(`
+    INSERT OR REPLACE INTO task_analyses
+      (task_id, analyzed_at, rules_fired, score, report, recommendations, flagged)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    input.task_id,
+    input.analyzed_at,
+    JSON.stringify(input.rules_fired),
+    input.score,
+    input.report,
+    JSON.stringify(input.recommendations),
+    input.flagged ? 1 : 0,
+  );
+}
+
+export function getTaskAnalysis(task_id: string): TaskAnalysisRow | undefined {
+  return db.prepare(`SELECT * FROM task_analyses WHERE task_id = ?`)
+    .get(task_id) as TaskAnalysisRow | undefined;
+}
+
+export function getTaskAnalysisScores(task_ids: string[]): Record<string, number> {
+  if (task_ids.length === 0) return {};
+  const placeholders = task_ids.map(() => '?').join(',');
+  const rows = db.prepare(
+    `SELECT task_id, score FROM task_analyses WHERE task_id IN (${placeholders})`
+  ).all(...task_ids) as Array<{ task_id: string; score: number }>;
+  const result: Record<string, number> = {};
+  for (const r of rows) result[r.task_id] = r.score;
+  return result;
 }

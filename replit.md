@@ -1,128 +1,291 @@
-# NanoClaw on Replit
+# NanoClaw — Replit Dev Environment
 
 ## Project Overview
 
-NanoClaw is a personal Claude AI assistant that routes messages from chat channels (WhatsApp, Telegram, Slack, Discord, Gmail) through Claude agents running in isolated Docker containers. It is a backend-only Node.js TypeScript service with no web frontend.
+NanoClaw is a backend-only Node.js/TypeScript personal AI assistant.
+Telegram messages are routed through a multi-step agentic loop (GLM-5 + OpenRouter).
+Includes a web dashboard (3 modes: SYSTEM / INSPECT / EVOLVE) for real-time observability.
+
+**Production**: Docker on Xubuntu laptop (`/opt/nanoclaw`).
+**Dev/Replit**: `DEV_MODE=true` — runs agent loop directly in host process, no Docker needed.
+
+---
 
 ## Architecture
 
 - **Language**: TypeScript / Node.js (v20+)
-- **Build**: TypeScript compiled via `tsc` → `dist/`
+- **Build**: `tsc && npm run dashboard:build` → `dist/` + `dashboard/dist/`
 - **Package Manager**: npm
-- **Database**: SQLite via `better-sqlite3`
+- **Database**: SQLite via `better-sqlite3` (`store/messages.db`)
 - **Entry Point**: `src/index.ts`
+- **Dashboard**: Vite + React, served on port 5000 (dev) and 3001 (production)
 
-### Key Components
+---
+
+## Key Source Files
 
 | File | Purpose |
 |------|---------|
 | `src/index.ts` | Main orchestrator: state, message loop, agent invocation |
-| `src/channels/registry.ts` | Channel self-registration system |
-| `src/ipc.ts` | IPC watcher and task processing |
-| `src/router.ts` | Message formatting and outbound routing |
-| `src/config.ts` | Trigger pattern, paths, intervals |
-| `src/container-runner.ts` | Spawns Claude agent containers; hooks auto-recall/auto-capture |
-| `src/agent/tools/web.ts` | web_search (DuckDuckGo, no API key) + fetch_url (HTML→text extractor) |
-| `src/agent/tools/scheduler.ts` | schedule_task / list_tasks / cancel_task / resume_task — Этап 4C |
-| `src/agent/tools/memory.ts` | search_memory / forget / memory_stats / promote_memory — Этап 5 |
-| `src/channels/telegram.ts` | Telegram: MD→HTML formatting, media download, long-msg splitting — Этап 6 |
-| `src/agent/llm/router.ts` | Model Router: rule-based classifier → fast (OpenRouter) or powerful (GLM-5) |
+| `src/agent/loop.ts` | Agentic loop: recall → LLM → tools → capture (Этапы 1–7) |
+| `src/agent/event-sink.ts` | Subscribes to agentBus, persists events to SQLite, builds task_summaries |
+| `src/agent/events.ts` | agentBus (EventEmitter) + AgentEvent type |
+| `src/agent/session.ts` | Per-group session history: load/append/compact |
+| `src/agent/reliability.ts` | Loop guard, retry state, response validation |
+| `src/agent/skills.ts` | Skill injection: finds relevant `.claude/skills/` for system prompt |
+| `src/agent/llm/router.ts` | Model Router: fast (OpenRouter llama) or powerful (GLM-5) |
+| `src/agent/tools/registry.ts` | Tool registry |
+| `src/agent/tools/memory.ts` | search_memory / forget / memory_stats / promote_memory |
+| `src/agent/tools/web.ts` | web_search (DuckDuckGo) + fetch_url (HTML→text) |
+| `src/agent/tools/scheduler.ts` | schedule_task / list_tasks / cancel_task |
+| `src/agent/teams/index.ts` | Agent Teams public API |
+| `src/agent/teams/spawn-tool.ts` | spawn_agent tool — coordinator → specialist sub-agents |
 | `src/agent/teams/profiles.ts` | Role definitions: researcher, coder, analyst, writer, shell |
-| `src/agent/teams/spawn-tool.ts` | `spawn_agent` tool — coordinator delegates tasks to specialist sub-agents |
-| `src/agent/teams/index.ts` | Agent Teams public API (Этап 3) |
-| `src/memory.ts` | Memory façade — re-exports from `src/memory/` (Этап 2 hybrid system) |
-| `src/memory/index.ts` | Public API: `recallMemories` (async, hybrid) + `captureMemoriesAsync` |
-| `src/memory/embeddings.ts` | Transformers.js: local all-MiniLM-L6-v2 embeddings (384-dim, no API needed) |
-| `src/memory/retrieval.ts` | Hybrid search: cosine + BM25 + RRF fusion + Weibull decay + tier boost |
-| `src/memory/tiers.ts` | 3-tier system (peripheral→working→core) + Weibull freshness decay |
-| `src/memory/extractor.ts` | LLM-based fact extraction with importance + fact_key (temporal versioning) |
+| `src/memory/index.ts` | Public API: recallMemories (hybrid) + captureMemoriesAsync |
+| `src/memory/retrieval.ts` | Hybrid search: cosine + BM25 + RRF + Weibull decay + tier boost |
+| `src/memory/tiers.ts` | 3-tier system (peripheral→working→core) + Weibull freshness |
+| `src/memory/extractor.ts` | GLM-5 fact extraction with importance + fact_key versioning |
+| `src/memory/embeddings.ts` | Local all-MiniLM-L6-v2 embeddings (384-dim, no API key) |
 | `src/memory/self-improvement.ts` | LEARNINGS.md + ERRORS.md per group — injected into system prompt |
-| `src/task-scheduler.ts` | Runs scheduled tasks |
-| `src/db.ts` | SQLite operations (includes `agent_memories` table) |
-| `src/container-runtime.ts` | Docker runtime abstraction |
+| `src/dashboard/server.ts` | Express server: serves dashboard + API |
+| `src/dashboard/api.ts` | REST API endpoints for dashboard |
+| `src/dashboard/sse.ts` | SSE handler for real-time event streaming |
+| `src/db.ts` | All SQLite operations |
+| `src/channels/telegram.ts` | Telegram: MD→HTML, media, long-msg splitting |
+| `src/config.ts` | Env vars, paths, constants |
 
-## Dev Mode (Replit / No Docker)
+---
 
-Set `DEV_MODE=true` (already configured as a Replit env var) to bypass the Docker requirement:
+## Database Schema
 
-- The service starts normally — database, credential proxy, channel routing all work
-- When an agent invocation is triggered, `claude` CLI is run directly on the host (no container isolation)
-- If `claude` is not installed, a stub response is returned explaining the situation
-- **Never use DEV_MODE in production** — there is no filesystem isolation between groups
+| Table | Purpose |
+|-------|---------|
+| `agent_memories` | Long-term facts: content, category, tier, embedding, fact_key, source_task_id |
+| `agent_session_messages` | Per-group LLM message history (short-term) |
+| `agent_session_meta` | Compaction summary per group |
+| `task_events` | Full event log: type, seq, ts, importance, payload (JSON) |
+| `task_summaries` | Per-task KPIs: goal, outcome, steps, tokens, memory_used, tools_used |
+| `annotations` | Manual notes attached to tasks or events |
+| `scheduled_tasks` | Scheduled agent tasks |
+| `task_run_logs` | Execution log for scheduled tasks |
+| `messages` | Raw Telegram messages |
+| `chats` | Chat metadata |
+| `registered_groups` | Known groups with folder + trigger config |
 
-To enable full agent responses in dev mode, use one of these backends (priority order):
+---
 
-**Option A — GLM-5 API (configured):**
-Set `GLM5_API_KEY` as a Replit secret (already done). Configure endpoint and model via env vars:
-- `GLM5_BASE_URL` = `https://api.us-west-2.modal.direct/v1` (default)
-- `GLM5_MODEL` = `zai-org/GLM-5-FP8` (default)
-GLM-5 is an OpenAI-compatible reasoning model. Note: responses may take up to a few minutes.
+## Agent Memory System
 
-**Option B — Claude CLI:**
-Install Claude Code CLI and add to `.env`:
-```
-ANTHROPIC_API_KEY=sk-ant-...
-```
+**5 layers:**
 
-For production (your own server with Docker):
-- Set `DEV_MODE=false` (or remove the variable)
-- Docker must be installed and running
-- Run `/setup` in Claude Code after cloning to configure channels
+1. **agent_memories** — long-term semantic facts per chatJid
+   - Hybrid retrieval: cosine + BM25 + RRF fusion + Weibull decay + tier boost
+   - 3 tiers: peripheral (new) → working (acc≥5) → core (acc≥20)
+   - Extraction: GLM-5 async after each successful reply
+   - Dedup: cosine > 0.88 or keyword overlap > 0.65 → skip
 
-## Workflow
+2. **agent_session_messages** — short-term session history
+   - Persisted across restarts
+   - Compaction: when tokens > 80% of context window → LLM summarizes old messages
 
-- **Development**: `npm run dev` (runs `tsx src/index.ts`)
-- **Build**: `npm run build` (compiles TypeScript)
+3. **LEARNINGS.md / ERRORS.md** — behavioral self-improvement per group folder
+   - Written manually by agent via `logLearning()` / `logError()`
+   - Injected into system prompt (last 2000 chars each)
+
+4. **Skills** — static instructions from `.claude/skills/`
+   - `findRelevantSkills()` selects top-2 by semantic match
+
+5. **task_summaries / task_events** — observability layer (not injected into prompts)
+
+**Known state (2026-03-29):**
+- 6 memories, all `working` tier (access_count 6-16)
+- No `core` memories yet (need acc ≥ 20)
+- `source_task_id` now written on capture (bug fixed)
+
+---
+
+## Dev Mode
+
+Set `DEV_MODE=true` (Replit secret):
+- Skips Docker check and credential proxy
+- Runs agent loop directly in host process
+- Dual listener: port 5000 (Replit preview) + 3001 (public URL)
+
+LLM backends (priority order):
+1. **GLM-5** — `GLM5_API_KEY` secret (configured). Endpoint: `https://api.us-west-2.modal.direct/v1`
+2. **OpenRouter** — `OPENROUTER_API_KEY` secret (configured). Default: `meta-llama/llama-3.1-8b-instruct:free`
+
+Model Router: complex tasks → GLM-5 (powerful), simple → llama (fast).
+
+**Known Replit limitations:**
+- `web_search` (DuckDuckGo) times out — outbound DNS blocked
+- `fetch_url` works for GitHub, fails for many others (ECONNRESET)
+- GLM-5 has occasional 502 errors (retry mechanism handles up to 3 attempts)
+
+---
+
+## Event Types (agentBus)
+
+| Type | Importance | When |
+|------|-----------|------|
+| `task:start` | notable | Agent loop begins |
+| `task:finish` | notable / error | Loop ends (success / limit_reached / error) |
+| `llm:call` | normal | Before each LLM API call |
+| `tool:call` | notable | Before each tool execution |
+| `tool:result` | normal / error | After tool returns |
+| `memory:recall` | normal | After recallMemories() |
+| `skill:inject` | normal | When skills injected |
+| `decision` | notable | Model selection or routing choice |
+| `error` | error / critical | Any recoverable or fatal error |
+
+---
+
+## Workflows
+
+- **Development**: `npm run dev` → `tsx src/index.ts`
+- **Build**: `npm run build` → `tsc && npm run dashboard:build`
 - **Production**: `node dist/index.js`
 
-## Configuration
-
-- `.env` file for `ASSISTANT_NAME` and other non-secret settings
-- Secrets (API keys, tokens) are managed by the credential proxy (`src/credential-proxy.ts`) and never exposed to containers
-- Allowlists stored in `~/.config/nanoclaw/`
-
-## Channel System
-
-Channels (WhatsApp, Telegram, Slack, Discord, Gmail) self-register at startup via `src/channels/index.ts`.
-
-### Active Channels
-
-| Channel | Status | Bot / Account | Notes |
-|---------|--------|---------------|-------|
-| Telegram | **Active** | @MASsys_bot | Main chat `tg:5364436559` registered; no trigger required |
-
-### Adding More Channels
-
-Additional channel skills are in `.claude/skills/` (e.g. `add-slack`, `add-discord`). Each skill merges in the channel code and guides through setup.
-
-## Agent Memory (Этап 0)
-
-Persistent per-user memory with auto-recall and auto-capture, implemented in `src/memory.ts`.
-
-**Architecture:**
-- **Storage**: SQLite `agent_memories` table (same DB as messages)
-- **LLM extraction**: GLM-5 extracts durable facts from each conversation asynchronously
-- **Auto-Recall**: Relevant memories injected as `<memory>` system context before each GLM-5 call
-- **Auto-Capture**: Facts extracted and stored after each response (non-blocking, `setImmediate`)
-- **Search**: Keyword-based scoring with importance + access-frequency boost (vector search in Этап 2)
-- **Dedup**: Keyword overlap check prevents near-duplicate facts (≥65% token overlap → skip)
-- **User isolation**: Each `chatJid` (e.g. `tg:5364436559`) is its own memory namespace
-- **Noise filter**: Ignores heartbeats, single-word acks, scheduled task invocations
-
-**Roadmap**: Upgraded to LanceDB hybrid retrieval (vector + BM25 + RRF fusion) in Этап 2 (Фаза 4).
+---
 
 ## Implementation Roadmap
 
-| Этап | What | Status |
-|------|------|--------|
+| Stage | What | Status |
+|-------|------|--------|
 | 0 | Persistent memory: auto-recall + auto-capture (SQLite + GLM-5) | ✅ Done |
 | 1 | LLM abstraction + Tool Registry + Agentic Loop + Session Memory + Reliability | ✅ Done |
-| 2 | Semantic memory: LanceDB hybrid retrieval + 3-tier + LLM extraction + self-improvement | Planned |
-| 3 | Agent Teams: Worker Threads + orchestrator + subagent isolation | Planned |
-| 4 | Telegram Swarm + Model Router + auto-recall/capture hooks | Planned |
+| 2 | Semantic memory: hybrid retrieval + 3-tier + LLM extraction + self-improvement | ✅ Done |
+| 3 | Agent Teams: spawn_agent, role profiles, coordinator pattern | ✅ Done |
+| 4 | Telegram Swarm + Model Router (fast/powerful) | ✅ Done |
+| 5 | Memory Tools: search_memory / forget / memory_stats / promote_memory | ✅ Done |
+| 6 | Telegram formatting: MD→HTML, media, long-msg splitting | ✅ Done |
+| 7 | Dashboard Schema + Event Bus (agentBus + event-sink + task_summaries) | ✅ Done |
+| 8 | Dashboard Backend API + SSE | ✅ Done |
+| 9 | Dashboard Frontend: SYSTEM view (Vite + React) + theme toggle | ✅ Done |
+| — | Bug fixes: injectedCount regex, goal XML extraction, source_task_id provenance | ✅ Done |
+| 9.5 | Post-task Analyzer | ✅ Done |
+| GCC-1 | OTA-structure in task_events (observation/thought/action payload fields) | ✅ Done |
+| GCC-2 | Goal/milestone store (memory_type + goal_status in agent_memories) | ✅ Done |
+| GCC-3 | Branch-merge for spawn_agent (BranchesPanel + onNavigate in INSPECT) | ✅ Done |
+| 10 | Dashboard INSPECT: Task Case view + Step Replay Player | ✅ Done |
+| 11 | Dashboard EVOLVE: Configure + Learn panel | ✅ Done |
+| 12 | Analyst Agent (needs 50+ completed tasks as training corpus) | Planned |
+
+---
+
+## Stage 9.5 — Post-task Analyzer (NEXT)
+
+**What:** A deterministic module (not an agent loop) that runs after every `task:finish`
+and produces a structured analysis report stored in SQLite.
+
+**Design:**
+- **Input**: task_id + all task_events + task_summary
+- **Output**: `task_analyses` table row + optional dashboard notification
+- **Trigger**: called from `event-sink.ts` inside `task:finish` handler (async, non-blocking)
+- **NOT** a full agentic loop — no tools, no retries, single optional LLM call
+
+**Two-phase pipeline:**
+
+```
+Phase 1 — Rule engine (deterministic, no LLM):
+  Reads task_events, fires rules:
+    llm_instability    → 2+ llm_error events
+    tool_loop          → same tool called 3+ times with same args
+    web_blocked        → all web_search / fetch_url failed
+    memory_cold        → injected_count = 0 despite memories existing
+    spawn_timeout      → spawn_agent followed by timeout
+    model_mismatch     → powerful model used for 1-step simple task
+    no_capture         → task success but captureMemoriesAsync not called (noise filter)
+    high_token_waste   → tokens_est > 10000 with outcome != success
+
+Phase 2 — LLM synthesis (optional, only for notable/error tasks):
+  Single GLM-5 call (no tools):
+    Input: rule findings + event timeline summary
+    Output: natural language report (3-5 sentences) + score 1-10 + recommendations list
+```
+
+**New DB table:**
+```sql
+CREATE TABLE task_analyses (
+  task_id        TEXT PRIMARY KEY,
+  analyzed_at    INTEGER NOT NULL,
+  rules_fired    TEXT DEFAULT '[]',    -- JSON array of rule names
+  score          INTEGER,              -- 1-10 quality score
+  report         TEXT,                 -- LLM-generated summary
+  recommendations TEXT DEFAULT '[]',  -- JSON array of action items
+  flagged        INTEGER DEFAULT 0     -- 1 if needs human review
+);
+```
+
+**New files:**
+- `src/agent/analyzer.ts` — rule engine + LLM synthesis
+- `src/dashboard/api.ts` — GET `/api/analysis/:task_id` endpoint added
+
+**Dashboard integration:**
+- SYSTEM view: show score badge (1-10) next to each task row
+- SYSTEM view: click → expand inline analysis panel
+- Stage 10 INSPECT view: full analysis with timeline annotations
+
+**Why not a full agent:**
+- An observer agent has the same failure modes as the observed agent
+- Deterministic rules catch 80% of issues instantly without LLM cost
+- LLM synthesis is one call, not a loop — predictable latency (~5s)
+- No tools = no network failures, no retries needed
+
+---
+
+## Dashboard Tooltip/Hint System (DONE)
+
+**Files:** `dashboard/src/components/Tooltip.tsx`, `Tooltip.css`
+
+**Exports:** `<Tooltip text="…" position="top|bottom|left|right">children</Tooltip>` and `<HintIcon text="…" position="…" />`
+
+**Integrated into:**
+- `AgentStatus` — model, deployment, hardware, uptime, active tasks, sse clients
+- `StatsBar` — tasks, success, errors, avg time, avg steps, fast llm
+- `LiveFeed` — title (`?` circle) + all 11 event-type badges on hover
+- `TaskFeed` — title (`?` circle) + all outcome values (success / limit_reached / error)
+
+---
+
+## GCC Borrowings
+
+From Git Context Controller analysis — 3 patterns:
+
+**GCC-1: OTA-structure** — ✅ DONE. `observation`/`thought`/`action` fields added to task_events payload in loop.ts.
+- `task:start` → `observation`: user query
+- `memory:recall` → `observation`: recalled memories text
+- `skill:inject` → `observation`: skill content preview
+- `decision` → `thought` + `action`: model selection reasoning
+- `llm:call` → `action`: "llm_call step=N model=X"
+- After LLM response → `lastThought` captured (LLM's intermediate reasoning text)
+- `tool:call` → `thought` (LLM reasoning) + `action` (tool(args))
+- `tool:result` → `observation`: tool output preview
+- `error` → `observation`: error details
+- `task:finish` → `thought` (reply preview for success) + `action` (sent_reply / task_aborted / task_limit_reached)
+- LiveFeed `shortPayload` updated to show OTA emojis (👁 thought 💭 action ⚡) when present
+
+**GCC-2: Goal/milestone store** — ✅ DONE. new columns `memory_type` (`fact`|`goal`|`milestone`)
+and `goal_status` (`active`|`completed`|`abandoned`) in agent_memories. Active goals always
+injected into context (bypass RRF scoring). New tools: set_goal, list_goals, close_goal.
+
+**GCC-3: Branch-merge for spawn_agent** — structured result collection from sub-agents.
+New `branches` column in task_summaries. spawn-tool.ts emits `branch:result` events.
+Enables multi-agent tree view in INSPECT.
+
+---
 
 ## Deployment
 
-Configured as a VM deployment (always-running backend service):
+Configured as always-running backend service:
 - Build: `npm run build`
 - Run: `node dist/index.js`
+- Laptop production: `echo "update" > store/deploy.trigger` triggers OTA update
+
+## Secrets Required
+
+| Secret | Purpose |
+|--------|---------|
+| `GLM5_API_KEY` | GLM-5 model API (primary powerful LLM) |
+| `OPENROUTER_API_KEY` | OpenRouter (fast llama model) |
+| `TELEGRAM_BOT_TOKEN` | @MASsys_bot Telegram connection |

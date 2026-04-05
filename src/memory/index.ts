@@ -16,6 +16,7 @@ import { randomUUID } from 'crypto';
 import {
   AgentMemory,
   countMemoriesByUser,
+  getActiveGoals,
   getMemoriesByUser,
   storeMemory,
   updateMemoryEmbedding,
@@ -129,26 +130,45 @@ export async function recallMemories(
 
   if (all.length === 0) return null;
 
+  const tierLabel: Record<string, string> = {
+    core: '★',
+    working: '◈',
+    peripheral: '·',
+  };
+
+  const sections: string[] = [];
+
+  // GCC-2: Always inject active goals/milestones (bypass RRF scoring)
   try {
-    const results = await hybridSearch(userId, query, all);
-    if (results.length === 0) return null;
+    const activeGoals = getActiveGoals(userId);
+    if (activeGoals.length > 0) {
+      const goalLines = activeGoals.map(g => {
+        const icon = g.memory_type === 'milestone' ? '🏁' : '🎯';
+        return `${icon} [${g.category}] ${g.content}`;
+      }).join('\n');
+      sections.push(`Active goals & milestones:\n${goalLines}`);
+    }
+  } catch (err) {
+    logger.warn({ err }, '[memory] recall: failed to load active goals');
+  }
 
-    const tierLabel: Record<string, string> = {
-      core: '★',
-      working: '◈',
-      peripheral: '·',
-    };
-
-    const lines = results.map(({ mem }) => {
-      const t = tierLabel[mem.tier ?? 'peripheral'] ?? '·';
-      return `${t} [${mem.category}] ${mem.content}`;
-    }).join('\n');
-
-    return `<memory>\nRelevant facts about this user:\n${lines}\n</memory>`;
+  // Hybrid search for relevant facts (excluding goals already shown above)
+  try {
+    const factsOnly = all.filter(m => m.memory_type === 'fact' || !m.memory_type);
+    const results = await hybridSearch(userId, query, factsOnly);
+    if (results.length > 0) {
+      const factLines = results.map(({ mem }) => {
+        const t = tierLabel[mem.tier ?? 'peripheral'] ?? '·';
+        return `${t} [${mem.category}] ${mem.content}`;
+      }).join('\n');
+      sections.push(`Relevant facts about this user:\n${factLines}`);
+    }
   } catch (err) {
     logger.warn({ err }, '[memory] recall: hybrid search failed');
-    return null;
   }
+
+  if (sections.length === 0) return null;
+  return `<memory>\n${sections.join('\n\n')}\n</memory>`;
 }
 
 // ============================================================================
@@ -158,11 +178,13 @@ export async function recallMemories(
 /**
  * Fire-and-forget: extract facts from the conversation and store them with embeddings.
  * Never throws. Non-blocking.
+ * @param sourceTaskId - task_id from the agent loop for provenance tracking
  */
 export function captureMemoriesAsync(
   userId: string,
   userMsg: string,
   assistantMsg: string,
+  sourceTaskId?: string,
 ): void {
   if (isNoise(userMsg) || isNoise(assistantMsg)) return;
   if (!process.env.GLM5_API_KEY) return;
@@ -192,9 +214,14 @@ export function captureMemoriesAsync(
           if (isDuplicate(fact.content, emb, existing, fact.fact_key)) continue;
 
           const id = randomUUID();
+          const memType = fact.memory_type ?? 'fact';
           storeMemory(id, userId, fact.content, fact.category ?? 'other', fact.importance ?? 0.5, {
             embedding: emb ?? undefined,
             factKey: fact.fact_key,
+            sourceTaskId,
+            memoryType: memType,
+            goalStatus: memType !== 'fact' ? 'active' : undefined,
+            tier: memType !== 'fact' ? 'core' : undefined,
           });
 
           // If embedding is ready, also backfill any existing memories missing it (async)
